@@ -1,0 +1,792 @@
+'use strict';
+// Adrians Restaurant – ein Aufbauspiel. Simulation oben, Darstellung unten.
+
+const CUR = '€';
+const OPEN = 600, LAST_IN = 1260, CLOSE = 1320, HARD_CLOSE = 1380; // Minuten: 10:00, 21:00, 22:00, 23:00
+const HOUR_CURVE = { 10: 0.4, 11: 0.8, 12: 1.7, 13: 1.4, 14: 0.6, 15: 0.5, 16: 0.5, 17: 0.8, 18: 1.4, 19: 1.6, 20: 1.1 };
+const SAVE_KEY = 'adrians-restaurant-v1';
+const CODE_KEY = 'adrians-restaurant-code';
+const SYNC_URL = 'https://adrians-restaurant-sync.pages.dev/api/save/';
+
+const CULTURES = {
+  it: { name: 'Italien', flag: '🇮🇹' }, at: { name: 'Österreich', flag: '🇦🇹' }, ch: { name: 'Schweiz', flag: '🇨🇭' },
+  us: { name: 'Amerika', flag: '🇺🇸' }, mx: { name: 'Mexiko', flag: '🇲🇽' }, jp: { name: 'Japan', flag: '🇯🇵' },
+  cn: { name: 'China', flag: '🇨🇳' }, ind: { name: 'Indien', flag: '🇮🇳' }, tr: { name: 'Türkei', flag: '🇹🇷' },
+  fr: { name: 'Frankreich', flag: '🇫🇷' }, gr: { name: 'Griechenland', flag: '🇬🇷' },
+};
+
+const EQUIP = {
+  herd: { name: 'Herd', emoji: '🍳', cost: 0 },
+  fritteuse: { name: 'Fritteuse', emoji: '🍟', cost: 250 },
+  grill: { name: 'Grill', emoji: '🔥', cost: 300 },
+  ofen: { name: 'Pizzaofen', emoji: '🧱', cost: 350 },
+  wok: { name: 'Wok-Station', emoji: '🥘', cost: 300 },
+  sushi: { name: 'Sushi-Theke', emoji: '🔪', cost: 500 },
+  eis: { name: 'Eismaschine', emoji: '🍦', cost: 300 },
+  kaffee: { name: 'Kaffeemaschine', emoji: '☕', cost: 200 },
+  mixer: { name: 'Mixer', emoji: '🌀', cost: 150 },
+};
+
+// price = Normalpreis, time = Kochzeit in Minuten, recipe = Preis fürs Rezept
+const ITEMS = [
+  { id: 'spaghetti', name: 'Spaghetti', emoji: '🍝', c: 'it', kind: 'food', price: 9, time: 10, req: 'herd', recipe: 0 },
+  { id: 'pizza', name: 'Pizza', emoji: '🍕', c: 'it', kind: 'food', price: 10, time: 12, req: 'ofen', recipe: 80 },
+  { id: 'gelato', name: 'Gelato', emoji: '🍨', c: 'it', kind: 'food', price: 5, time: 3, req: 'eis', recipe: 50 },
+  { id: 'schnitzel', name: 'Wiener Schnitzel', emoji: '🍖', c: 'at', kind: 'food', price: 14, time: 14, req: 'fritteuse', recipe: 100 },
+  { id: 'kaiserschmarrn', name: 'Kaiserschmarrn', emoji: '🥞', c: 'at', kind: 'food', price: 9, time: 10, req: 'herd', recipe: 60 },
+  { id: 'roesti', name: 'Rösti', emoji: '🥔', c: 'ch', kind: 'food', price: 10, time: 10, req: 'herd', recipe: 60 },
+  { id: 'fondue', name: 'Käsefondue', emoji: '🫕', c: 'ch', kind: 'food', price: 16, time: 12, req: 'herd', recipe: 120 },
+  { id: 'burger', name: 'Burger', emoji: '🍔', c: 'us', kind: 'food', price: 11, time: 12, req: 'grill', recipe: 90 },
+  { id: 'pommes', name: 'Pommes', emoji: '🍟', c: 'us', kind: 'food', price: 5, time: 6, req: 'fritteuse', recipe: 40 },
+  { id: 'tacos', name: 'Tacos', emoji: '🌮', c: 'mx', kind: 'food', price: 9, time: 10, req: 'herd', recipe: 70 },
+  { id: 'burrito', name: 'Burrito', emoji: '🌯', c: 'mx', kind: 'food', price: 10, time: 10, req: 'herd', recipe: 80 },
+  { id: 'sushi', name: 'Sushi', emoji: '🍣', c: 'jp', kind: 'food', price: 15, time: 15, req: 'sushi', recipe: 150 },
+  { id: 'ramen', name: 'Ramen', emoji: '🍜', c: 'jp', kind: 'food', price: 12, time: 14, req: 'herd', recipe: 110 },
+  { id: 'reis', name: 'Gebratener Reis', emoji: '🍚', c: 'cn', kind: 'food', price: 9, time: 9, req: 'wok', recipe: 80 },
+  { id: 'dumplings', name: 'Teigtaschen', emoji: '🥟', c: 'cn', kind: 'food', price: 10, time: 12, req: 'wok', recipe: 100 },
+  { id: 'curry', name: 'Curry', emoji: '🍛', c: 'ind', kind: 'food', price: 11, time: 15, req: 'herd', recipe: 100 },
+  { id: 'doener', name: 'Döner', emoji: '🥙', c: 'tr', kind: 'food', price: 8, time: 8, req: 'grill', recipe: 70 },
+  { id: 'croissant', name: 'Croissant', emoji: '🥐', c: 'fr', kind: 'food', price: 4, time: 5, req: 'ofen', recipe: 50 },
+  { id: 'ratatouille', name: 'Ratatouille', emoji: '🍆', c: 'fr', kind: 'food', price: 12, time: 14, req: 'herd', recipe: 110 },
+  { id: 'salat', name: 'Griechischer Salat', emoji: '🥗', c: 'gr', kind: 'food', price: 8, time: 6, req: 'herd', recipe: 50 },
+  { id: 'souvlaki', name: 'Souvlaki', emoji: '🍢', c: 'gr', kind: 'food', price: 12, time: 12, req: 'grill', recipe: 100 },
+  { id: 'wasser', name: 'Wasser', emoji: '💧', kind: 'drink', price: 2, req: 'herd', recipe: 0 },
+  { id: 'limo', name: 'Limonade', emoji: '🍋', kind: 'drink', price: 3, req: 'herd', recipe: 20 },
+  { id: 'apfelsaft', name: 'Apfelsaft', emoji: '🧃', kind: 'drink', price: 3, req: 'herd', recipe: 20 },
+  { id: 'cola', name: 'Cola', emoji: '🥤', kind: 'drink', price: 3.5, req: 'herd', recipe: 30 },
+  { id: 'tee', name: 'Tee', emoji: '🍵', kind: 'drink', price: 3, req: 'herd', recipe: 20 },
+  { id: 'kaffee', name: 'Kaffee', emoji: '☕', kind: 'drink', price: 3.5, req: 'kaffee', recipe: 40 },
+  { id: 'kakao', name: 'Kakao', emoji: '🍫', kind: 'drink', price: 3.5, req: 'kaffee', recipe: 40 },
+  { id: 'smoothie', name: 'Smoothie', emoji: '🍓', kind: 'drink', price: 5, req: 'mixer', recipe: 60 },
+  { id: 'lassi', name: 'Mango-Lassi', emoji: '🥭', kind: 'drink', price: 4.5, req: 'mixer', recipe: 60 },
+];
+const ITEM = Object.fromEntries(ITEMS.map(i => [i.id, i]));
+const DRINK_IDS = ITEMS.filter(i => i.kind === 'drink').map(i => i.id);
+
+const LEVELS = [
+  { name: 'günstig', m: 0.8, pull: 1.15, cls: 'lo' },
+  { name: 'normal', m: 1, pull: 1, cls: 'mid' },
+  { name: 'teuer', m: 1.25, pull: 0.85, cls: 'hi' },
+];
+const SPECIAL_DISCOUNT = 0.7;
+
+const DECOR = {
+  kerzen: { name: 'Kerzen', emoji: '🕯️', cost: 30, pts: 1 },
+  blumen: { name: 'Blumen', emoji: '💐', cost: 40, pts: 1 },
+  pflanzen: { name: 'Grünpflanzen', emoji: '🪴', cost: 70, pts: 2 },
+  bilder: { name: 'Bilder', emoji: '🖼️', cost: 90, pts: 2 },
+  lampen: { name: 'Lichterkette', emoji: '💡', cost: 120, pts: 2 },
+  musik: { name: 'Musikanlage', emoji: '🎵', cost: 250, pts: 3 },
+  spielecke: { name: 'Spielecke für Kinder', emoji: '🧸', cost: 350, pts: 2 },
+  aquarium: { name: 'Aquarium', emoji: '🐠', cost: 500, pts: 4 },
+  brunnen: { name: 'Zimmerbrunnen', emoji: '⛲', cost: 900, pts: 5 },
+};
+
+const ADS = {
+  flyer: { name: 'Flyer verteilen', emoji: '📄', cost: 8, boost: 0.15 },
+  zeitung: { name: 'Zeitungsanzeige', emoji: '📰', cost: 25, boost: 0.3 },
+  plakat: { name: 'Großes Plakat', emoji: '🪧', cost: 40, boost: 0.4 },
+  internet: { name: 'Internet-Werbung', emoji: '📱', cost: 60, boost: 0.55 },
+  radio: { name: 'Radio-Werbung', emoji: '📻', cost: 90, boost: 0.7 },
+};
+
+const STAFF = {
+  chef: { name: 'Adrian (Chef)', emoji: '👨‍🍳', wage: 0 },
+  koch: { name: 'Koch', emoji: '🧑‍🍳', wage: 45, max: 4 },
+  kellner: { name: 'Kellner', emoji: '🤵', wage: 35, max: 4 },
+};
+const SERVICE_TIME = { order: 3, drinks: 2, serve: 2, pay: 2 };
+const SERVICE_LABEL = { order: '📝 nimmt Bestellung auf', drinks: '🥤 bringt Getränke', serve: '🍽️ serviert', pay: '💶 kassiert' };
+
+const SITES = [
+  { name: 'Hauptplatz', emoji: '🏛️', cost: 0, f: 1 },
+  { name: 'Bahnhof', emoji: '🚉', cost: 2500, f: 1.2 },
+  { name: 'Altstadt', emoji: '🏰', cost: 6000, f: 1.3 },
+  { name: 'Seeufer', emoji: '🌊', cost: 12000, f: 1.4 },
+  { name: 'Bergdorf', emoji: '🏔️', cost: 25000, f: 1.5 },
+];
+
+const MAX_IN = 8, MAX_OUT = 6, TERRACE_COST = 600;
+const tableCost = (b, area) => area === 'in' ? 80 + 40 * count(b, 'in') : 100 + 30 * count(b, 'out');
+const count = (b, area) => b.tables.filter(t => t.area === area).length;
+
+const WEATHER = {
+  sun: { name: 'sonnig', emoji: '☀️', pull: 1.15 },
+  cloud: { name: 'bewölkt', emoji: '⛅', pull: 1 },
+  rain: { name: 'Regen', emoji: '🌧️', pull: 0.8 },
+};
+
+const GUEST_TYPES = [
+  { id: 'single', label: 'Gast', w: 3, size: [1, 1], pat: [25, 40] },
+  { id: 'paar', label: 'Pärchen', w: 3, size: [2, 2], pat: [30, 50] },
+  { id: 'familie', label: 'Familie', w: 2.5, size: [3, 4], pat: [25, 40], tol: 0.85, kids: true },
+  { id: 'senioren', label: 'Senioren', w: 1.2, size: [2, 2], pat: [40, 60] },
+  { id: 'business', label: 'Geschäftsleute', w: 1.3, size: [1, 2], pat: [20, 30], tol: 1.3 },
+];
+const ADULTS = ['👩', '👨', '🧑', '👱‍♀️', '👱', '👩‍🦰', '👨‍🦱'];
+
+// ---------- Hilfen ----------
+const rnd = () => Math.random();
+const rint = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+const pick = a => a[Math.floor(rnd() * a.length)];
+const round10 = x => Math.round(x * 10) / 10;
+let uid = 0;
+
+function happiness(wishes) {
+  if (!wishes.length) return 0;
+  return Math.round(100 * wishes.filter(w => w.ok).length / wishes.length);
+}
+function moodEmoji(h) { return h >= 90 ? '😍' : h >= 70 ? '😊' : h >= 50 ? '🙂' : h >= 30 ? '😐' : '😞'; }
+
+const menu = (game, kind) => ITEMS.filter(i => i.kind === kind && game.recipes[i.id]);
+const menuCultures = game => new Set(menu(game, 'food').map(i => i.c));
+const multOf = (game, id) => LEVELS[game.prices[id] ?? 1].m * (game.special === id ? SPECIAL_DISCOUNT : 1);
+const priceOf = (game, id) => round10(ITEM[id].price * multOf(game, id));
+const decorScore = b => Object.keys(b.decor).reduce((s, k) => s + DECOR[k].pts, 0);
+
+function dailyCosts(b) {
+  const rent = 20 + 5 * count(b, 'in') + (b.terrace ? 10 + 3 * count(b, 'out') : 0);
+  const wages = b.staff.reduce((s, w) => s + STAFF[w.role].wage, 0);
+  const ads = Object.keys(b.ads).reduce((s, k) => s + ADS[k].cost, 0);
+  return { rent, wages, ads };
+}
+
+// ---------- Zustand ----------
+function newBranch(site) {
+  const b = {
+    site, tables: [{ area: 'in' }], terrace: false,
+    staff: site === 0 ? [{ role: 'chef' }] : [{ role: 'koch' }, { role: 'kellner' }],
+    decor: {}, ads: {}, rep: site === 0 ? 0.6 : 0.5, feed: [], missingCuisine: {}, missingDrink: {},
+  };
+  resetDay(b);
+  return b;
+}
+function resetDay(b) {
+  b.queue = []; b.kitchen = []; b.service = []; b.groups = [];
+  b.tables.forEach(t => { t.g = null; });
+  b.staff.forEach(w => { w.job = null; });
+  b.today = { revenue: 0, ingredients: 0, guests: 0, missed: 0, left: 0, happySum: 0, happyN: 0, kitchenLoad: 0, serviceLoad: 0 };
+}
+function newGame() {
+  return {
+    money: 250, day: 1, t: OPEN, weather: 'sun', speed: 1,
+    recipes: { spaghetti: true, wasser: true }, equip: { herd: true }, prices: {}, special: null,
+    branches: [newBranch(0)], summary: null,
+  };
+}
+
+// ---------- Simulation ----------
+function arrivalChance(b, game) {
+  const curve = HOUR_CURVE[Math.floor(game.t / 60)] || 0;
+  const foods = menu(game, 'food'), drinks = menu(game, 'drink'), all = foods.concat(drinks);
+  const variety = 0.6 + 0.07 * foods.length + 0.03 * drinks.length + 0.06 * menuCultures(game).size;
+  const decor = 1 + 0.025 * decorScore(b);
+  const ads = 1 + Object.keys(b.ads).reduce((s, k) => s + ADS[k].boost, 0);
+  const special = game.special ? 1.2 : 1;
+  const price = all.reduce((s, i) => s + LEVELS[game.prices[i.id] ?? 1].pull, 0) / all.length;
+  const rep = 0.4 + b.rep;
+  return 0.035 * curve * variety * decor * ads * special * price * rep * WEATHER[game.weather].pull * SITES[b.site].f;
+}
+
+function makeGroup(game) {
+  const total = GUEST_TYPES.reduce((s, t) => s + t.w, 0);
+  let r = rnd() * total, type = GUEST_TYPES[0];
+  for (const t of GUEST_TYPES) { if ((r -= t.w) < 0) { type = t; break; } }
+  const size = rint(type.size[0], type.size[1]);
+  let people;
+  if (type.id === 'familie') people = [pick(ADULTS), pick(ADULTS)].concat(Array.from({ length: size - 2 }, () => pick(['👧', '👦', '👶'])));
+  else if (type.id === 'senioren') people = ['👴', '👵'];
+  else if (type.id === 'business') people = Array.from({ length: size }, () => pick(['🧑‍💼', '👩‍💼', '👨‍💼']));
+  else people = Array.from({ length: size }, () => pick(ADULTS));
+  return {
+    id: ++uid, type: type.id, label: type.label, people, size, wait: 0,
+    patience: rint(type.pat[0], type.pat[1]),
+    food: rnd() < 0.4 ? null : pick(Object.keys(CULTURES)), // null = "egal, Hauptsache lecker"
+    drink: rnd() < 0.5 ? null : pick(DRINK_IDS),
+    tol: type.tol ?? pick([0.85, 1, 1, 1.3]), // wie teuer darf es sein
+    amb: pick([0, 0, 0, 1, 2, 3, 4, 6, 8, 10, 12]), // wie schön soll es sein
+    wantsOut: game.weather === 'sun' && rnd() < 0.3,
+    wantsKids: !!type.kids && rnd() < 0.6,
+    state: 'queue', order: [],
+  };
+}
+
+function freeTable(b, g, game) {
+  const free = b.tables.filter(t => !t.g && (t.area === 'in' || game.weather !== 'rain'));
+  if (!free.length) return null;
+  const pref = g.wantsOut ? 'out' : 'in';
+  return free.find(t => t.area === pref) || free[0];
+}
+
+function seat(g, t, b) {
+  t.g = g; g.table = t; g.state = 'waitOrder';
+  b.groups.push(g);
+  b.service.push({ g, kind: 'order' });
+}
+
+function arrive(b, game) {
+  const g = makeGroup(game);
+  const t = b.queue.length ? null : freeTable(b, g, game);
+  if (t) seat(g, t, b);
+  else if (b.queue.length < 2) b.queue.push(g);
+  else b.today.missed += g.size;
+}
+
+function placeOrder(g, b, game) {
+  const foods = menu(game, 'food'), drinks = menu(game, 'drink');
+  const fav = g.food ? foods.filter(i => i.c === g.food) : [];
+  g.foodOk = !g.food || fav.length > 0;
+  if (!g.foodOk) b.missingCuisine[g.food] = (b.missingCuisine[g.food] || 0) + 1;
+  const wanted = g.drink && game.recipes[g.drink] ? ITEM[g.drink] : null;
+  g.drinkOk = !g.drink || !!wanted;
+  if (!g.drinkOk) b.missingDrink[g.drink] = (b.missingDrink[g.drink] || 0) + 1;
+  g.order = [];
+  for (let i = 0; i < g.size; i++) {
+    const f = pick(fav.length ? fav : foods), d = wanted || pick(drinks);
+    for (const it of [f, d]) g.order.push({ id: it.id, emoji: it.emoji, kind: it.kind, price: priceOf(game, it.id), mult: multOf(game, it.id) });
+    b.kitchen.push({ g, kind: 'cook', item: f });
+    const cost = d.price * 0.25; game.money -= cost; b.today.ingredients += cost;
+  }
+  g.pending = g.size;
+  g.state = 'waitFood';
+  b.service.push({ g, kind: 'drinks' });
+}
+
+function wishes(g, b) {
+  const avgMult = g.order.reduce((s, o) => s + o.mult, 0) / g.order.length;
+  const amb = decorScore(b) + (g.table.area === 'out' ? 3 : 0);
+  const w = [
+    { key: 'food', icon: g.food ? CULTURES[g.food].flag : '🍽️', text: g.food ? `Essen aus ${CULTURES[g.food].name}` : 'Irgendwas Leckeres', ok: g.foodOk },
+    { key: 'drink', icon: g.drink ? ITEM[g.drink].emoji : '🥤', text: g.drink ? ITEM[g.drink].name : 'Ein Getränk', ok: g.drinkOk },
+    { key: 'speed', icon: '⏱️', text: 'Schnell bedient', ok: g.wait <= g.patience },
+    { key: 'price', icon: '💶', text: g.tol < 1 ? 'Günstige Preise' : g.tol > 1 ? 'Preis ist egal' : 'Faire Preise', ok: avgMult <= g.tol + 1e-9 },
+    { key: 'amb', icon: '🌸', text: 'Schönes Restaurant', ok: amb >= g.amb },
+  ];
+  if (g.wantsOut) w.push({ key: 'out', icon: '☀️', text: 'Draußen sitzen', ok: g.table.area === 'out' });
+  if (g.wantsKids) w.push({ key: 'kids', icon: '🧸', text: 'Spielecke für Kinder', ok: !!b.decor.spielecke });
+  return w;
+}
+
+function record(b, g, h, ws, text, bill, counts = true) {
+  if (counts) { b.rep += (h / 100 - b.rep) * 0.04; b.today.happySum += h; b.today.happyN++; }
+  b.feed.unshift({ people: g.people.join(''), label: g.label, h, wishes: ws, text, bill });
+  b.feed.length = Math.min(b.feed.length, 30);
+}
+
+function freeSeat(g, b) {
+  g.gone = true;
+  if (g.table) g.table.g = null;
+  b.groups = b.groups.filter(x => x !== g);
+}
+
+function depart(g, b, game) {
+  const ws = wishes(g, b), h = happiness(ws);
+  const bill = round10(g.order.reduce((s, o) => s + o.price, 0));
+  game.money += bill; b.today.revenue += bill; b.today.guests += g.size;
+  const text = h >= 90 ? 'Super! Wir kommen wieder!' : h >= 70 ? 'Sehr schön hier!' : h >= 50 ? 'Ganz okay.' : h >= 30 ? 'Naja …' : 'Nie wieder!';
+  record(b, g, h, ws, text, bill);
+  freeSeat(g, b);
+}
+
+function leaveAngry(g, b, text, counts = true) {
+  b.today.left += g.size;
+  record(b, g, 0, [{ key: counts ? 'speed' : 'table', icon: counts ? '⏱️' : '🪑', text: counts ? 'Schnell bedient' : 'Freier Tisch', ok: false }], text, 0, counts);
+  freeSeat(g, b);
+}
+
+function takeJob(b, role, game) {
+  const service = () => {
+    while (b.service.length) { const j = b.service.shift(); if (!j.g.gone) return { ...j, left: SERVICE_TIME[j.kind] }; }
+    return null;
+  };
+  const kitchen = () => {
+    while (b.kitchen.length) {
+      const j = b.kitchen.shift();
+      if (j.g.gone) continue;
+      const cost = j.item.price * 0.3; game.money -= cost; b.today.ingredients += cost;
+      return { ...j, left: j.item.time };
+    }
+    return null;
+  };
+  if (role === 'kellner') return service();
+  if (role === 'koch') return kitchen();
+  return service() || kitchen(); // Adrian macht alles, Gäste zuerst
+}
+
+function finishJob(j, b, game) {
+  const g = j.g;
+  if (g.gone) return;
+  if (j.kind === 'order') placeOrder(g, b, game);
+  else if (j.kind === 'cook' && --g.pending === 0) b.service.push({ g, kind: 'serve' });
+  else if (j.kind === 'serve') { g.state = 'eating'; g.eat = rint(20, 35); }
+  else if (j.kind === 'pay') depart(g, b, game);
+}
+
+function stepBranch(b, game) {
+  if (game.t < LAST_IN && rnd() < arrivalChance(b, game)) arrive(b, game);
+
+  for (const g of [...b.queue]) {
+    const t = freeTable(b, g, game);
+    if (t) { b.queue.splice(b.queue.indexOf(g), 1); seat(g, t, b); continue; }
+    if (++g.wait > g.patience) { b.queue.splice(b.queue.indexOf(g), 1); leaveAngry(g, b, 'Kein Tisch frei – wir gehen woanders hin! 😤', false); }
+  }
+
+  for (const g of [...b.groups]) {
+    if (g.state === 'eating') {
+      if (--g.eat <= 0) { g.state = 'waitPay'; b.service.push({ g, kind: 'pay' }); }
+    } else if (++g.wait > g.patience * 2 && g.state !== 'waitPay') {
+      leaveAngry(g, b, 'Viel zu lange gewartet – ohne Essen gegangen! 😡');
+    }
+  }
+
+  b.today.kitchenLoad += b.kitchen.length;
+  b.today.serviceLoad += b.service.length;
+
+  for (const w of b.staff) {
+    if (!w.job) w.job = takeJob(b, w.role, game);
+    if (w.job && --w.job.left <= 0) { const j = w.job; w.job = null; finishJob(j, b, game); }
+  }
+}
+
+function endDay(game) {
+  const s = { day: game.day, revenue: 0, ingredients: 0, rent: 0, wages: 0, ads: 0, guests: 0, missed: 0, left: 0, happySum: 0, happyN: 0, branches: [] };
+  for (const b of game.branches) {
+    for (const g of [...b.groups]) if (g.state === 'eating' || g.state === 'waitPay') depart(g, b, game);
+    const c = dailyCosts(b);
+    game.money -= c.rent + c.wages + c.ads;
+    const d = b.today;
+    for (const k of ['revenue', 'ingredients', 'guests', 'missed', 'left', 'happySum', 'happyN']) s[k] += d[k];
+    s.rent += c.rent; s.wages += c.wages; s.ads += c.ads;
+    s.branches.push({ name: SITES[b.site].emoji + ' ' + SITES[b.site].name, profit: d.revenue - d.ingredients - c.rent - c.wages - c.ads });
+    resetDay(b);
+  }
+  s.profit = s.revenue - s.ingredients - s.rent - s.wages - s.ads;
+  game.day++; game.t = OPEN;
+  game.weather = pick(['sun', 'sun', 'sun', 'cloud', 'cloud', 'cloud', 'rain', 'rain']);
+  s.weather = game.weather;
+  game.summary = s;
+}
+
+function step(game) {
+  for (const b of game.branches) stepBranch(b, game);
+  game.t++;
+  const busy = game.branches.some(b => b.groups.length || b.queue.length);
+  if ((game.t >= CLOSE && !busy) || game.t >= HARD_CLOSE) endDay(game);
+}
+
+// ---------- Aktionen (Einkaufen etc.) ----------
+function spend(game, cost) {
+  if (game.money < cost) return false;
+  game.money -= cost;
+  return true;
+}
+const ACTIONS = {
+  buyTable(game, b, area) {
+    if (area === 'in' ? count(b, 'in') >= MAX_IN : (!b.terrace || count(b, 'out') >= MAX_OUT)) return;
+    if (spend(game, tableCost(b, area))) b.tables.push({ area, g: null });
+  },
+  buyTerrace(game, b) { if (!b.terrace && spend(game, TERRACE_COST)) { b.terrace = true; b.tables.push({ area: 'out', g: null }); } },
+  buyEquip(game, b, id) { if (!game.equip[id] && spend(game, EQUIP[id].cost)) game.equip[id] = true; },
+  buyRecipe(game, b, id) { if (!game.recipes[id] && game.equip[ITEM[id].req] && spend(game, ITEM[id].recipe)) game.recipes[id] = true; },
+  price(game, b, id, lv) { game.prices[id] = +lv; },
+  special(game, b, id) { game.special = game.special === id ? null : id; },
+  hire(game, b, role) {
+    if (b.staff.filter(w => w.role === role).length < STAFF[role].max && spend(game, STAFF[role].wage)) b.staff.push({ role, job: null });
+  },
+  fire(game, b, role) {
+    const i = b.staff.findIndex(w => w.role === role && !w.job);
+    const j = i >= 0 ? i : b.staff.findIndex(w => w.role === role);
+    if (j >= 0) { const [w] = b.staff.splice(j, 1); if (w.job) (w.job.kind === 'cook' ? b.kitchen : b.service).unshift(w.job); }
+  },
+  buyDecor(game, b, id) { if (!b.decor[id] && spend(game, DECOR[id].cost)) b.decor[id] = true; },
+  toggleAd(game, b, id) { if (b.ads[id]) delete b.ads[id]; else b.ads[id] = true; },
+  buyBranch(game, b, site) {
+    site = +site;
+    if (site === game.branches.length && site < SITES.length && spend(game, SITES[site].cost)) game.branches.push(newBranch(site));
+  },
+};
+
+// ---------- Speichern ----------
+function serialize(game) {
+  return JSON.stringify({
+    savedAt: Date.now(), money: game.money, day: game.day, weather: game.weather, speed: game.speed,
+    recipes: game.recipes, equip: game.equip, prices: game.prices, special: game.special,
+    branches: game.branches.map(b => ({
+      site: b.site, terrace: b.terrace, tables: b.tables.map(t => ({ area: t.area })),
+      staff: b.staff.map(w => ({ role: w.role })), decor: b.decor, ads: b.ads, rep: b.rep,
+      missingCuisine: b.missingCuisine, missingDrink: b.missingDrink,
+    })),
+  });
+}
+function deserialize(json) {
+  const d = JSON.parse(json);
+  const game = { ...newGame(), ...d, t: OPEN, summary: null };
+  game.branches = d.branches.map(x => { const b = { ...newBranch(x.site), ...x, feed: [] }; resetDay(b); return b; });
+  return game;
+}
+
+if (typeof module !== 'undefined') {
+  module.exports = { newGame, step, happiness, wishes, ACTIONS, serialize, deserialize, priceOf, dailyCosts, OPEN };
+}
+
+// =====================================================================
+// ---------- Darstellung ----------
+// =====================================================================
+if (typeof document !== 'undefined') {
+  let G, view = 0, tab = 'einrichtung', shopDirty = true, ticks = 0;
+  const $ = id => document.getElementById(id);
+  const fmt = n => { const r = Math.round(n * 100) / 100; return r.toLocaleString('de-DE', { minimumFractionDigits: Number.isInteger(r) ? 0 : 2, maximumFractionDigits: 2 }) + ' ' + CUR; };
+  const money = n => Math.round(n).toLocaleString('de-DE') + ' ' + CUR;
+  const clock = t => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+  const barColor = p => p < 50 ? 'var(--good)' : p < 100 ? 'var(--warn)' : 'var(--bad)';
+  const stars = r => '★'.repeat(Math.round(r * 5)) + '☆'.repeat(5 - Math.round(r * 5));
+
+  function save() { try { localStorage.setItem(SAVE_KEY, serialize(G)); } catch (e) { /* privat-Modus: dann eben ohne Speichern */ } }
+  function load() { try { const s = localStorage.getItem(SAVE_KEY); return s ? deserialize(s) : null; } catch (e) { return null; } }
+
+  // ----- Kopfzeile -----
+  function renderTop() {
+    const w = WEATHER[G.weather];
+    $('top').innerHTML = `
+      <h1>🍽️ Adrians Restaurant</h1>
+      <div class="pill money ${G.money < 0 ? 'neg' : ''}" title="Dein Geld">💰 ${money(G.money)}</div>
+      <div class="pill" title="Tag">📅 Tag ${G.day}</div>
+      <div class="pill" title="Wetter heute">${w.emoji} ${w.name}</div>
+      <div class="pill" title="Uhrzeit">🕐 ${clock(G.t)}</div>
+      <div class="speed">
+        ${[[0, '⏸'], [1, '▶'], [2, '⏩'], [4, '⏭']].map(([s, l]) => `<button data-a="speed|${s}" class="${G.speed === s ? 'on' : ''}" title="${s ? s + '× Tempo' : 'Pause'}">${l}</button>`).join('')}
+      </div>`;
+    $('branches').innerHTML = G.branches.length < 2 ? '' : G.branches.map((b, i) => {
+      const d = b.today, avg = d.happyN ? d.happySum / d.happyN : null;
+      return `<button data-a="view|${i}" class="${i === view ? 'on' : ''}">${SITES[b.site].emoji} ${SITES[b.site].name} ${avg === null ? '' : moodEmoji(avg)}</button>`;
+    }).join('');
+  }
+
+  // ----- Restaurant -----
+  function groupWish(g) {
+    return `💭${g.food ? CULTURES[g.food].flag : '🍽️'}${g.drink ? ITEM[g.drink].emoji : ''}${g.wantsOut ? '☀️' : ''}${g.wantsKids ? '🧸' : ''}`;
+  }
+  function wishTitle(g) {
+    return [g.food ? 'möchte Essen aus ' + CULTURES[g.food].name : 'Essen egal', g.drink ? 'möchte ' + ITEM[g.drink].name : 'Getränk egal',
+      g.wantsOut ? 'möchte draußen sitzen' : '', g.wantsKids ? 'Kinder möchten spielen' : ''].filter(Boolean).join(', ');
+  }
+  function patienceBar(g) {
+    const p = Math.min(100, g.wait / g.patience * 100);
+    return `<div class="bar" title="Geduld"><i style="width:${p}%;background:${barColor(p)}"></i></div>`;
+  }
+  function tableHTML(t) {
+    if (t.area === 'out' && G.weather === 'rain') return `<div class="table closed"><div class="top">🌧️</div><small>zu (Regen)</small></div>`;
+    const g = t.g;
+    if (!g) return `<div class="table empty"><div class="top">🪑</div><small>frei</small></div>`;
+    const status = { waitOrder: '🙋 will bestellen', waitFood: '⏳ wartet aufs Essen', eating: '😋 isst', waitPay: '💶 will zahlen' }[g.state];
+    const top = g.state === 'eating' || g.state === 'waitPay' ? g.order.map(o => o.emoji).join('') : groupWish(g);
+    return `<div class="table busy ${g.state}" title="${g.label}: ${wishTitle(g)}">
+      <div class="people">${g.people.join('')}</div><div class="top">${top}</div>
+      <small>${status}</small>${g.state === 'eating' ? '' : patienceBar(g)}</div>`;
+  }
+  function workerHTML(w) {
+    const s = STAFF[w.role];
+    const job = !w.job ? '💤 hat Zeit' : w.job.kind === 'cook' ? `🔥 kocht ${w.job.item.emoji}` : SERVICE_LABEL[w.job.kind];
+    return `<div class="worker ${w.job ? 'working' : ''}"><span class="big">${s.emoji}</span><b>${s.name}</b><small>${job}</small></div>`;
+  }
+  function renderFloor() {
+    const b = G.branches[view];
+    const tin = b.tables.filter(t => t.area === 'in'), tout = b.tables.filter(t => t.area === 'out');
+    const decor = Object.keys(b.decor).map(k => DECOR[k].emoji).join(' ');
+    $('floor').innerHTML = `
+      <div class="tip"><span class="big">👨‍🍳</span><p><b>Adrian sagt:</b> ${advice(b)}</p></div>
+      <div class="area door"><h3>🚪 Eingang ${b.queue.length ? '' : '<small>– niemand wartet</small>'}</h3>
+        <div class="queue">${b.queue.map(g => `<div class="qg" title="${wishTitle(g)}"><span>${g.people.join('')}</span>${patienceBar(g)}</div>`).join('')}</div></div>
+      <div class="area inside"><h3>🏠 Drinnen ${decor ? `<span class="decor">${decor}</span>` : ''}</h3><div class="tables">${tin.map(tableHTML).join('')}</div></div>
+      ${b.terrace ? `<div class="area terrace"><h3>🌳 Terrasse</h3><div class="tables">${tout.map(tableHTML).join('')}</div></div>` : ''}
+      <div class="area team"><h3>👥 Team ${b.kitchen.length ? `<small>· 🍳 ${b.kitchen.length} Gerichte warten auf die Küche</small>` : ''}</h3>
+        <div class="workers">${b.staff.map(workerHTML).join('')}</div></div>`;
+  }
+
+  function renderFeed() {
+    const b = G.branches[view], d = b.today;
+    const avg = d.happyN ? Math.round(d.happySum / d.happyN) : null;
+    $('feed').innerHTML = `
+      <h2>😊 Wie glücklich sind die Gäste?</h2>
+      <div class="stats">
+        <div class="stat"><span>Zufriedenheit heute</span><b>${avg === null ? '–' : moodEmoji(avg) + ' ' + avg + '%'}</b>
+          <div class="bar wide"><i style="width:${avg ?? 0}%;background:${avg >= 70 ? 'var(--good)' : avg >= 40 ? 'var(--warn)' : 'var(--bad)'}"></i></div></div>
+        <div class="stat"><span>Ruf</span><b class="stars" title="${Math.round(b.rep * 100)}%">${stars(b.rep)}</b></div>
+        <div class="stat"><span>Gäste heute</span><b>${d.guests}</b></div>
+        <div class="stat"><span>Einnahmen heute</span><b>${money(d.revenue)}</b></div>
+        <div class="stat ${d.missed + d.left ? 'warnbox' : ''}"><span>Verpasste Gäste</span><b>${d.missed + d.left}</b></div>
+      </div>
+      <p class="legend">Jeder Gast hat Wünsche: ✅ erfüllt, ❌ nicht erfüllt. Fahr mit der Maus drüber für Details.</p>
+      <ul class="fb">${b.feed.slice(0, 12).map(f => `
+        <li><span class="face">${moodEmoji(f.h)}</span>
+          <div><b>${f.people}</b> <small>${f.label} · ${f.h}%${f.bill ? ' · bezahlt ' + fmt(f.bill) : ''}</small><br><i>„${f.text}“</i></div>
+          <div class="wishes">${f.wishes.map(w => `<span class="w ${w.ok ? 'ok' : 'no'}" title="${w.text}: ${w.ok ? 'erfüllt' : 'nicht erfüllt'}">${w.icon}${w.ok ? '✅' : '❌'}</span>`).join('')}</div>
+        </li>`).join('') || '<li class="empty">Noch keine Gäste heute. Gleich kommt jemand! 🚶</li>'}</ul>`;
+  }
+
+  // ----- Tipps von Adrian -----
+  function advice(b) {
+    if (G.money < 0) return 'Oje, wir haben Schulden! 😟 Schalte teure Werbung aus oder hab weniger Personal, bis wieder Geld da ist.';
+    if (b.today.missed >= 4) return `${b.today.missed} Gäste sind weitergegangen, weil kein Tisch frei war. Kauf mehr Tische! 🪑`;
+    const fb = b.feed.slice(0, 20);
+    if (fb.length < 3) return 'Schau dir an, was sich die Gäste wünschen (💭 über dem Tisch). Erfülle möglichst viele Wünsche!';
+    const fails = {};
+    fb.forEach(f => f.wishes.forEach(w => { if (!w.ok) fails[w.key] = (fails[w.key] || 0) + 1; }));
+    const top = Object.entries(fails).sort((x, y) => y[1] - x[1])[0];
+    if (!top) return 'Super! Alle Gäste sind glücklich. 🎉 Spar jetzt für mehr Tische oder eine neue Filiale!';
+    const cultures = menuCultures(G);
+    switch (top[0]) {
+      case 'food': {
+        const c = Object.entries(b.missingCuisine).filter(([k]) => !cultures.has(k)).sort((x, y) => y[1] - x[1])[0];
+        return c ? `Viele Gäste möchten Essen aus ${CULTURES[c[0]].flag} ${CULTURES[c[0]].name}. Kauf ein Rezept in der Speisekarte! 📖` : 'Erweitere deine Speisekarte mit Gerichten aus anderen Ländern! 🌍';
+      }
+      case 'drink': {
+        const d = Object.entries(b.missingDrink).filter(([k]) => !G.recipes[k]).sort((x, y) => y[1] - x[1])[0];
+        return d ? `Gäste fragen nach ${ITEM[d[0]].emoji} ${ITEM[d[0]].name}. Nimm es auf die Getränkekarte! 🥤` : 'Biete mehr Getränke an! 🥤';
+      }
+      case 'speed':
+        return b.today.kitchenLoad > b.today.serviceLoad
+          ? 'Die Küche schafft es nicht! Stell einen Koch ein. 🧑‍🍳'
+          : 'Die Gäste warten auf Bedienung. Stell einen Kellner ein. 🤵';
+      case 'price': return 'Manchen Gästen ist es zu teuer. Stell ein paar Preise auf „günstig“. 💶';
+      case 'amb': return 'Die Gäste wünschen sich ein schöneres Restaurant. Kauf Dekoration! 🌸';
+      case 'out': return b.terrace ? 'Bei Sonne wollen viele draußen sitzen. Kauf mehr Terrassentische! ☀️' : 'Bei Sonne wollen viele draußen sitzen. Bau eine Terrasse! ☀️';
+      case 'table': return 'Gäste warten am Eingang, weil kein Tisch frei ist. Kauf mehr Tische! 🪑';
+      case 'kids': return 'Familien wünschen sich eine Spielecke für die Kinder. 🧸 (bei Deko)';
+    }
+  }
+
+  // ----- Laden -----
+  const row = (icon, title, sub, right) => `<div class="row"><span class="ri">${icon}</span><div class="rt"><b>${title}</b><small>${sub}</small></div>${right}</div>`;
+  const buy = (act, cost, label = 'Kaufen') => `<button class="buy" data-a="${act}" data-cost="${cost}">${label}<b>${fmt(cost)}</b></button>`;
+  const done = (t = '✅') => `<span class="done">${t}</span>`;
+  const locked = t => `<span class="locked">${t}</span>`;
+
+  const TABS = { einrichtung: '🪑 Einrichtung', karte: '📖 Speisekarte', team: '👥 Team', deko: '🌸 Deko', werbung: '📣 Werbung', filialen: '🏙️ Filialen' };
+
+  function shopEinrichtung(b) {
+    const nIn = count(b, 'in'), nOut = count(b, 'out');
+    let h = `<h3>🪑 Tische</h3><p class="hint">An jedem Tisch hat eine Gruppe (bis 4 Personen) Platz. Mehr Tische = mehr Gäste, aber etwas mehr Miete.</p>`;
+    h += row('🪑', `Tisch drinnen (${nIn}/${MAX_IN})`, '+5 € Miete pro Tag', nIn < MAX_IN ? buy('buyTable|in', tableCost(b, 'in')) : done('voll'));
+    h += b.terrace
+      ? row('⛱️', `Terrassentisch (${nOut}/${MAX_OUT})`, 'Bei Regen geschlossen · +3 € Miete', nOut < MAX_OUT ? buy('buyTable|out', tableCost(b, 'out')) : done('voll'))
+      : row('🌳', 'Terrasse bauen', 'Gäste sitzen gern draußen in der Sonne · +10 € Miete', buy('buyTerrace', TERRACE_COST, 'Bauen'));
+    h += `<h3>🔧 Küchengeräte</h3><p class="hint">Neue Geräte brauchst du für neue Rezepte. Sie kommen in alle Filialen.</p>`;
+    for (const [id, e] of Object.entries(EQUIP)) {
+      const dishes = ITEMS.filter(i => i.req === id).map(i => i.emoji).join('');
+      h += row(e.emoji, e.name, 'für ' + dishes, G.equip[id] ? done() : buy('buyEquip|' + id, e.cost));
+    }
+    return h;
+  }
+
+  function itemRow(it) {
+    if (!G.recipes[it.id]) {
+      const right = G.equip[it.req] ? buy('buyRecipe|' + it.id, it.recipe, 'Rezept') : locked(`braucht ${EQUIP[it.req].emoji} ${EQUIP[it.req].name}`);
+      return row(it.emoji, it.name, `Normalpreis ${fmt(it.price)}` + (it.time ? ` · ${it.time} Min. Kochzeit` : ''), right);
+    }
+    const lv = G.prices[it.id] ?? 1;
+    const lvBtns = LEVELS.map((l, i) => `<button class="lv ${l.cls} ${lv === i ? 'on' : ''}" data-a="price|${it.id}|${i}" title="${l.name}">${l.name}</button>`).join('');
+    const star = it.kind === 'food' ? `<button class="star ${G.special === it.id ? 'on' : ''}" data-a="special|${it.id}" title="Tagesangebot: 30 % billiger, lockt mehr Gäste an">⭐</button>` : '';
+    return row(it.emoji, it.name, `Preis: <b>${fmt(priceOf(G, it.id))}</b>${G.special === it.id ? ' ⭐ Angebot!' : ''}`, `<div class="lvs">${lvBtns}${star}</div>`);
+  }
+
+  function shopKarte() {
+    let h = `<p class="hint">🟢 günstig = mehr Gäste kommen · 🔴 teuer = mehr Geld, aber sparsame Gäste sind unzufrieden. ⭐ = Tagesangebot (30 % billiger, lockt Gäste an).</p>`;
+    for (const [c, info] of Object.entries(CULTURES)) {
+      h += `<h3>${info.flag} ${info.name}</h3>` + ITEMS.filter(i => i.c === c && i.kind === 'food').map(itemRow).join('');
+    }
+    h += `<h3>🥤 Getränke</h3>` + ITEMS.filter(i => i.kind === 'drink').map(itemRow).join('');
+    return h;
+  }
+
+  function shopTeam(b) {
+    let h = `<p class="hint">Köche kochen 🍳, Kellner bedienen 🍽️. Adrian kann beides, aber nur eins nach dem anderen. Lohn wird jeden Abend bezahlt.</p>`;
+    for (const role of ['koch', 'kellner']) {
+      const s = STAFF[role], n = b.staff.filter(w => w.role === role).length;
+      h += row(s.emoji, `${s.name} (${n}/${s.max})`, `Lohn ${fmt(s.wage)} pro Tag`,
+        `<div class="lvs">${n ? `<button class="lv" data-a="fire|${role}">Entlassen</button>` : ''}${n < s.max ? buy('hire|' + role, s.wage, 'Einstellen') : done('voll')}</div>`);
+    }
+    const c = dailyCosts(b);
+    h += `<h3>💸 Kosten pro Tag (diese Filiale)</h3>
+      <table class="costs"><tr><td>🏠 Miete & Strom</td><td>${fmt(c.rent)}</td></tr><tr><td>👥 Löhne</td><td>${fmt(c.wages)}</td></tr>
+      <tr><td>📣 Werbung</td><td>${fmt(c.ads)}</td></tr><tr><th>Summe</th><th>${fmt(c.rent + c.wages + c.ads)}</th></tr></table>
+      <p class="hint">Dazu kommen die Zutaten für jedes Gericht (ca. 30 % vom Normalpreis).</p>`;
+    return h;
+  }
+
+  function shopDeko(b) {
+    let h = `<p class="hint">Deko macht das Restaurant gemütlich: Es kommen mehr Gäste und sie sind zufriedener. Gemütlichkeit: <b>${decorScore(b)}</b> Punkte</p>`;
+    for (const [id, d] of Object.entries(DECOR)) h += row(d.emoji, d.name, `+${d.pts} Gemütlichkeit`, b.decor[id] ? done() : buy('buyDecor|' + id, d.cost));
+    return h;
+  }
+
+  function shopWerbung(b) {
+    let h = `<p class="hint">Werbung lockt mehr Gäste an, kostet aber jeden Tag Geld. Lohnt sich nur, wenn genug Tische und Personal da sind!</p>`;
+    for (const [id, a] of Object.entries(ADS)) {
+      h += row(a.emoji, a.name, `+${Math.round(a.boost * 100)} % Gäste · ${fmt(a.cost)} pro Tag`,
+        b.ads[id] ? `<button class="toggle on" data-a="toggleAd|${id}">AN</button>` : `<button class="toggle" data-a="toggleAd|${id}" data-cost="${a.cost}">AUS</button>`);
+    }
+    return h;
+  }
+
+  function shopFilialen() {
+    let h = `<p class="hint">Eine neue Filiale startet mit 1 Tisch, 1 Koch und 1 Kellner. Speisekarte und Küchengeräte gelten überall. Alle Filialen verdienen gleichzeitig Geld!</p>`;
+    SITES.forEach((s, i) => {
+      const right = i < G.branches.length
+        ? (i === view ? done('du bist hier') : `<button class="buy" data-a="view|${i}">Ansehen</button>`)
+        : i === G.branches.length ? buy('buyBranch|' + i, s.cost, 'Eröffnen') : locked('🔒 erst die vorige');
+      h += row(s.emoji, s.name, `${Math.round((s.f - 1) * 100) ? '+' + Math.round((s.f - 1) * 100) + ' % mehr Laufkundschaft' : 'Dein erstes Restaurant'}`, right);
+    });
+    return h;
+  }
+
+  function renderShop() {
+    const b = G.branches[view];
+    $('tabs').innerHTML = Object.entries(TABS).map(([k, l]) => `<button data-a="tab|${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('');
+    const fn = { einrichtung: shopEinrichtung, karte: shopKarte, team: shopTeam, deko: shopDeko, werbung: shopWerbung, filialen: shopFilialen }[tab];
+    const scroll = $('shop').scrollTop;
+    $('shop').innerHTML = fn(b);
+    $('shop').scrollTop = scroll;
+    shopDirty = false;
+  }
+  function updateAffordable() {
+    document.querySelectorAll('[data-cost]').forEach(el => { el.disabled = G.money < +el.dataset.cost; });
+  }
+
+  // ----- Fenster -----
+  function modal(html) { $('modal').innerHTML = `<div class="card">${html}</div>`; $('modal').hidden = false; }
+  function closeModal() { $('modal').hidden = true; }
+
+  function showSummary() {
+    const s = G.summary, avg = s.happyN ? Math.round(s.happySum / s.happyN) : 0, w = WEATHER[s.weather];
+    const line = (l, v, cls = '') => `<tr class="${cls}"><td>${l}</td><td>${v >= 0 ? '+' : '−'} ${fmt(Math.abs(v))}</td></tr>`;
+    modal(`
+      <h2>🌙 Tag ${s.day} ist vorbei!</h2>
+      <p class="big-msg">${s.profit >= 0 ? '🎉 Super, du hast heute Gewinn gemacht!' : '😟 Heute hast du mehr ausgegeben als eingenommen.'}</p>
+      <table class="costs">
+        ${line('💶 Einnahmen von Gästen', s.revenue, 'plus')}
+        ${line('🥕 Zutaten', -s.ingredients)}${line('🏠 Miete & Strom', -s.rent)}${line('👥 Löhne', -s.wages)}${line('📣 Werbung', -s.ads)}
+        <tr class="${s.profit >= 0 ? 'plus' : 'minus'} total"><th>${s.profit >= 0 ? 'Gewinn' : 'Verlust'}</th><th>${s.profit >= 0 ? '+' : '−'} ${fmt(Math.abs(s.profit))}</th></tr>
+      </table>
+      ${s.branches.length > 1 ? `<p class="hint">${s.branches.map(x => `${x.name}: ${x.profit >= 0 ? '+' : '−'}${money(Math.abs(x.profit))}`).join(' · ')}</p>` : ''}
+      <div class="stats">
+        <div class="stat"><span>Gäste</span><b>${s.guests}</b></div>
+        <div class="stat"><span>Zufriedenheit</span><b>${moodEmoji(avg)} ${avg}%</b></div>
+        <div class="stat"><span>Verpasst</span><b>${s.missed + s.left}</b></div>
+      </div>
+      <p>Wetter morgen: <b>${w.emoji} ${w.name}</b>${s.weather === 'rain' ? ' – die Terrasse bleibt zu.' : ''}</p>
+      <button class="go" data-a="nextDay">Nächster Tag ▶</button>`);
+  }
+
+  function showWelcome() {
+    modal(`
+      <h2>👨‍🍳 Willkommen in Adrians Restaurant!</h2>
+      <p>Du hast ein kleines Restaurant mit <b>einem Tisch</b>. Mach daraus das beste Restaurant der Stadt!</p>
+      <ol class="steps">
+        <li>🚶 <b>Gäste kommen</b> und haben Wünsche 💭 – Essen aus einem Land, ein Getränk, schnelle Bedienung …</li>
+        <li>💶 <b>Sie bezahlen</b> für Essen und Getränke.</li>
+        <li>💸 <b>Am Abend</b> zahlst du Miete, Löhne und Werbung. Du musst mehr einnehmen als ausgeben!</li>
+        <li>🛒 <b>Mit dem Gewinn</b> kaufst du Tische, Rezepte, Deko, stellst Personal ein und eröffnest Filialen.</li>
+      </ol>
+      <p>😊 Je mehr Wünsche du erfüllst, desto glücklicher sind die Gäste – und desto mehr kommen wieder!</p>
+      <button class="go" data-a="close">Los geht's! ▶</button>`);
+  }
+
+  // ----- Cloud-Spielstand (Cloudflare) -----
+  let cloudStatus = '';
+  const getCode = () => { try { return localStorage.getItem(CODE_KEY); } catch (e) { return null; } };
+  function setCode(c) { try { c ? localStorage.setItem(CODE_KEY, c) : localStorage.removeItem(CODE_KEY); } catch (e) { /* egal */ } }
+  function newCode() {
+    const W = ['PIZZA', 'TACO', 'SUSHI', 'RAMEN', 'CURRY', 'BURGER', 'PASTA', 'KEBAB', 'CREPE', 'DONUT', 'MANGO', 'KIWI', 'MELONE', 'KAKAO', 'BANANE', 'APFEL', 'NUDEL', 'REIS', 'TOMATE', 'KAROTTE', 'WAFFEL', 'MUFFIN', 'BREZEL', 'GURKE'];
+    const r = new Uint32Array(3); crypto.getRandomValues(r);
+    return `${W[r[0] % W.length]}-${W[r[1] % W.length]}-${String(r[2] % 10000).padStart(4, '0')}`;
+  }
+  async function cloudPush(keepalive = false) {
+    const code = getCode(); if (!code) return;
+    try {
+      const r = await fetch(SYNC_URL + code, { method: 'PUT', body: serialize(G), headers: { 'Content-Type': 'application/json' }, keepalive });
+      cloudStatus = r.ok ? '✅ gespeichert um ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '⚠️ Fehler beim Speichern';
+    } catch (e) { cloudStatus = '📴 offline – wird später gespeichert'; }
+  }
+  async function cloudGet(code) {
+    const r = await fetch(SYNC_URL + encodeURIComponent(code), { cache: 'no-store' });
+    return r.ok ? r.text() : null;
+  }
+  async function cloudPull() { // beim Start: neuerer Stand gewinnt
+    const code = getCode(); if (!code) return;
+    try {
+      const remote = await cloudGet(code);
+      if (remote && JSON.parse(remote).savedAt > (G.savedAt || 0)) { G = deserialize(remote); view = 0; save(); shopDirty = true; render(); }
+      cloudStatus = '✅ verbunden';
+    } catch (e) { cloudStatus = '📴 offline'; }
+  }
+  async function cloudLoadCode(raw) {
+    const code = raw.trim().toUpperCase().replace(/\s+/g, '-');
+    const msg = t => { $('cloudMsg').textContent = t; };
+    try {
+      const remote = await cloudGet(code);
+      if (!remote) return msg('❌ Diesen Code gibt es nicht. Genau abgeschrieben?');
+      const d = JSON.parse(remote);
+      if (!confirm(`Spielstand von Tag ${d.day} mit ${Math.round(d.money)} ${CUR} laden? Dein jetziges Spiel auf diesem Gerät wird ersetzt.`)) return;
+      G = deserialize(remote); view = 0; setCode(code); save(); shopDirty = true; cloudStatus = '✅ geladen';
+      closeModal(); render();
+    } catch (e) { msg('📴 Keine Verbindung zum Internet.'); }
+  }
+  function showCloud() {
+    const code = getCode();
+    modal(`
+      <h2>☁️ Spielstand in der Cloud</h2>
+      ${code ? `<p>Dein Spielcode:</p><p class="code">${code}</p>
+        <p>✏️ Schreib ihn dir auf! Damit spielst du auf jedem Gerät weiter. Gespeichert wird automatisch jeden Abend.</p>
+        <p class="hint">${cloudStatus}</p>
+        <button class="go" data-a="cloudPush">Jetzt speichern ☁️</button>`
+      : `<p>Speichere dein Restaurant in der Cloud, dann kannst du auf einem anderen Gerät weiterspielen.</p>
+        <button class="go" data-a="cloudOn">Cloud-Speichern einschalten ☁️</button>`}
+      <h3 style="margin-top:18px">📲 Auf diesem Gerät mit Code weiterspielen</h3>
+      <div class="codein"><input id="codeIn" placeholder="PIZZA-TACO-1234" autocomplete="off" autocapitalize="characters"><button class="buy" data-a="cloudLoad">Laden</button></div>
+      <p id="cloudMsg" class="hint"></p>
+      <button class="reset" data-a="close">Schließen</button>`);
+  }
+
+  // ----- Klicks -----
+  document.addEventListener('click', e => {
+    const el = e.target.closest('[data-a]');
+    if (!el || el.disabled) return;
+    const [act, ...args] = el.dataset.a.split('|');
+    const b = G.branches[view];
+    if (act === 'speed') G.speed = +args[0];
+    else if (act === 'view') { view = +args[0]; }
+    else if (act === 'tab') tab = args[0];
+    else if (act === 'nextDay') { G.summary = null; closeModal(); }
+    else if (act === 'close') closeModal();
+    else if (act === 'cloud') showCloud();
+    else if (act === 'cloudOn') { setCode(newCode()); cloudPush().then(showCloud); }
+    else if (act === 'cloudPush') cloudPush().then(showCloud);
+    else if (act === 'cloudLoad') { cloudLoadCode($('codeIn').value); return; }
+    else if (act === 'reset') { if (confirm('Wirklich ganz von vorne anfangen? Alles geht verloren!')) { G = newGame(); view = 0; setCode(null); save(); showWelcome(); } }
+    else if (ACTIONS[act]) { ACTIONS[act](G, b, ...args); save(); if (act === 'buyBranch') view = G.branches.length - 1; }
+    shopDirty = true;
+    render();
+  });
+
+  function render() {
+    renderTop(); renderFloor(); renderFeed();
+    if (shopDirty) renderShop();
+    updateAffordable();
+  }
+
+  function tick() {
+    if (!$('modal').hidden || !G.speed) return;
+    for (let i = 0; i < G.speed && !G.summary; i++) step(G);
+    if (++ticks % 40 === 0) save();
+    if (G.summary) { save(); cloudPush(); shopDirty = true; showSummary(); }
+    render();
+  }
+
+  G = load();
+  if (!G) { G = newGame(); showWelcome(); }
+  render();
+  cloudPull();
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); cloudPush(true); } });
+  setInterval(tick, 250);
+}
