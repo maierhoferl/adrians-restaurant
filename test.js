@@ -26,6 +26,31 @@ assert.strictEqual(b3.tables.filter(t => t.area === 'in').length, 16);
 assert.strictEqual(b3.tables.filter(t => t.area === 'big').length, 2);
 assert.ok(b3.up.anbau1 && b3.up.anbau2);
 
+// Steuern: progressiv
+assert.strictEqual(R.taxOf(-50), 0);
+assert.strictEqual(R.taxOf(300), 0);
+assert.strictEqual(R.taxOf(1300), 200);
+assert.strictEqual(R.taxOf(3000), 340 + 400);
+
+// Von der Karte nehmen: nie das letzte Gericht, bleibt nach Speichern
+const g4 = R.newGame();
+R.ACTIONS.toggleOff(g4, null, 'spaghetti'); assert.ok(!g4.off.spaghetti); // einziges Essen
+g4.recipes.pizza = true; R.ACTIONS.toggleOff(g4, null, 'spaghetti'); assert.ok(g4.off.spaghetti);
+assert.ok(R.deserialize(R.serialize(g4)).off.spaghetti);
+
+// Trend gegen etwas Angebotenes: Trend-Gast ohne Ausweg ist unzufrieden, mit Ausweg nicht
+const g5 = R.newGame(); const b5 = g5.branches[0];
+g5.recipes = { burger: true, wasser: true };
+g5.trends = [{ id: 'veggie', ...R.TRENDS.veggie, days: 3 }];
+const guest = () => { const g = R.makeGroup(g5, b5); g.trendy = true; g.food = null; g.table = { area: 'in' }; R.placeOrder(g, b5, g5); return g; };
+assert.strictEqual(guest().trend.ok, false);
+g5.recipes.salat = true;
+assert.strictEqual(guest().trend.ok, true);
+assert.ok(R.wishes(guest(), b5).some(w => w.key === 'trend' && w.ok));
+// Trends werden gewürfelt, ohne sich zu widersprechen
+const g6 = R.newGame();
+for (let i = 0; i < 200; i++) { g6.trends = []; const a = R.rollTrend(g6); g6.trends.push(a); const c = R.rollTrend(g6); assert.ok(a && c && a.id !== c.id && !(a.tol && c.tol)); }
+
 // Bot spielt: kauft der Reihe nach, was er sich leisten kann
 const game = R.newGame();
 const A = R.ACTIONS, b = () => game.branches[0];

@@ -85,6 +85,8 @@ const DECOR = {
   brunnen: { name: 'Zimmerbrunnen', emoji: '⛲', cost: 900, pts: 5 },
   klavier: { name: 'Klavier', emoji: '🎹', cost: 1500, pts: 6 },
   kronleuchter: { name: 'Kronleuchter', emoji: '🪩', cost: 2500, pts: 8 },
+  kunst: { name: 'Kunstwerk', emoji: '🎨', cost: 4000, pts: 10 },
+  sterne: { name: 'Sternenhimmel-Decke', emoji: '🌌', cost: 6500, pts: 12 },
 };
 
 const ADS = {
@@ -122,12 +124,29 @@ const UPGRADES = {
   anbau1: { name: 'Anbau', emoji: '🏗️', cost: 1500, text: '+4 Tischplätze drinnen · +15 € Miete', rent: 15 },
   anbau2: { name: 'Zweiter Stock', emoji: '🏢', cost: 4000, text: '+4 weitere Tischplätze drinnen · +25 € Miete', rent: 25, needs: b => b.up.anbau1, needText: 'erst den Anbau' },
   terrasse2: { name: 'Große Terrasse', emoji: '🏖️', cost: 1200, text: '+4 Plätze auf der Terrasse', needs: b => b.terrace, needText: 'erst die Terrasse' },
+  lager: { name: 'Kühlhaus', emoji: '❄️', cost: 2500, text: 'Zutaten 20 % billiger · +10 € Strom', rent: 10 },
+  parkplatz: { name: 'Parkplatz', emoji: '🅿️', cost: 3500, text: '+15 % Gäste · +20 € Miete', rent: 20 },
+  liefer: { name: 'Lieferdienst', emoji: '🛵', cost: 5000, text: 'Bringt Essen nach Hause – braucht viele Köche · +30 € pro Tag', rent: 30 },
+  dach: { name: 'Dachterrasse', emoji: '🌇', cost: 9000, text: '+4 Plätze draußen · +25 € Miete', rent: 25, needs: b => b.up.anbau2 && b.up.terrasse2, needText: 'erst Zweiter Stock + Große Terrasse' },
 };
 const MAX_BIG = 2, TERRACE_COST = 600;
 const maxIn = b => 8 + (b.up.anbau1 ? 4 : 0) + (b.up.anbau2 ? 4 : 0);
-const maxOut = b => 6 + (b.up.terrasse2 ? 4 : 0);
+const maxOut = b => 6 + (b.up.terrasse2 ? 4 : 0) + (b.up.dach ? 4 : 0);
 const maxQueue = b => b.up.bank ? 5 : 2;
-const tableCost = (b, area) => area === 'in' ? 80 + 40 * count(b, 'in') : area === 'out' ? 100 + 30 * count(b, 'out') : 450 + 250 * count(b, 'big');
+// Bessere Lage = alles teurer (Miete, Tische, Ausbau, Deko) und die Gäste sind anspruchsvoller.
+const lage = b => 1 + 0.25 * b.site;
+const at = (b, cost) => Math.round(cost * lage(b));
+const tableCost = (b, area) => at(b, area === 'in' ? 80 + 40 * count(b, 'in') : area === 'out' ? 100 + 30 * count(b, 'out') : 450 + 250 * count(b, 'big'));
+const terraceCost = b => at(b, TERRACE_COST);
+// Gute Lage und guter Ruf → Gäste erwarten mehr (Deko, Tempo).
+const expectation = b => 1 + 0.35 * b.site + 2 * Math.max(0, b.rep - 0.7);
+// Steuern auf den Tagesgewinn: [bis, Satz]
+const TAX = [[300, 0], [2000, 0.2], [Infinity, 0.4]];
+function taxOf(profit) {
+  let t = 0, lo = 0;
+  for (const [hi, r] of TAX) { if (profit > lo) t += (Math.min(profit, hi) - lo) * r; lo = hi; }
+  return Math.round(t * 100) / 100;
+}
 const count = (b, area) => b.tables.filter(t => t.area === area).length;
 
 const WEATHER = {
@@ -135,6 +154,25 @@ const WEATHER = {
   cloud: { name: 'bewölkt', emoji: '⛅', pull: 1 },
   rain: { name: 'Regen', emoji: '🌧️', pull: 0.8 },
 };
+
+// Stimmungen der Gäste, wechseln alle paar Tage. bad = gerade unbeliebt, good = gerade angesagt.
+// tol = Preis-Toleranz (+/-), pull/ads/cost = Faktoren auf Andrang, Werbewirkung, Zutatenpreise.
+const TRENDS = {
+  gesund: { name: 'Gesund-Welle', emoji: '🥦', text: 'Alle wollen gesund essen!', bad: ['pommes', 'burger', 'cola', 'gelato'], good: ['salat', 'smoothie', 'ratatouille', 'tee'] },
+  veggie: { name: 'Fleischlos-Woche', emoji: '🌱', text: 'Viele essen gerade kein Fleisch.', bad: ['schnitzel', 'burger', 'doener', 'souvlaki'], good: ['salat', 'ratatouille', 'roesti', 'curry'] },
+  zucker: { name: 'Zucker-Alarm', emoji: '🍬', text: 'Süßes ist gerade out!', bad: ['cola', 'limo', 'kakao', 'gelato', 'kaiserschmarrn'], good: ['wasser', 'tee'] },
+  koffein: { name: 'Koffein-Pause', emoji: '😴', text: 'Alle wollen weniger Kaffee und Cola trinken.', bad: ['kaffee', 'cola'], good: ['tee', 'apfelsaft'] },
+  fastfood: { name: 'Fast-Food-Fieber', emoji: '🍔', text: 'Alle haben Lust auf Fast Food!', good: ['burger', 'pommes', 'doener'] },
+  sommer: { name: 'Erfrischungs-Lust', emoji: '🧊', text: 'Alle wollen was Kühles!', good: ['gelato', 'smoothie', 'lassi', 'limo'] },
+  spar: { name: 'Sparwelle', emoji: '🪙', text: 'Die Leute sparen und wollen günstige Preise.', tol: -0.25 },
+  luxus: { name: 'Luxus-Laune', emoji: '💎', text: 'Heute darf es was kosten!', tol: 0.3 },
+  werbung: { name: 'Werbung nervt', emoji: '🙉', text: 'Keiner mag gerade Werbung – sie wirkt kaum.', ads: 0.3 },
+  konkurrenz: { name: 'Neue Konkurrenz', emoji: '🏪', text: 'Ein neues Restaurant hat aufgemacht. Weniger Gäste kommen.', pull: 0.8 },
+  zutaten: { name: 'Zutaten knapp', emoji: '🥕', text: 'Missernte! Zutaten kosten mehr.', cost: 1.6 },
+};
+const foodsOf = c => ITEMS.filter(i => i.c === c).map(i => i.id);
+const overlap = (x = [], y = []) => x.some(i => y.includes(i));
+const clash = (a, b) => a.id === b.id || (a.tol && b.tol) || overlap(a.good, b.bad) || overlap(a.bad, b.good);
 
 const GUEST_TYPES = [
   { id: 'single', label: 'Gast', w: 3, size: [1, 1], pat: [25, 40] },
@@ -159,15 +197,19 @@ function happiness(wishes) {
 }
 function moodEmoji(h) { return h >= 90 ? '😍' : h >= 70 ? '😊' : h >= 50 ? '🙂' : h >= 30 ? '😐' : '😞'; }
 
-const menu = (game, kind) => ITEMS.filter(i => i.kind === kind && game.recipes[i.id]);
+const onMenu = (game, id) => !!game.recipes[id] && !game.off[id];
+const menu = (game, kind) => ITEMS.filter(i => i.kind === kind && onMenu(game, i.id));
+const trendSet = (game, k) => new Set(game.trends.flatMap(t => t[k] || []));
+const trendMul = (game, k) => game.trends.reduce((m, t) => m * (t[k] ?? 1), 1);
+const ingredientMult = (b, game) => trendMul(game, 'cost') * (b.up.lager ? 0.8 : 1);
 const menuCultures = game => new Set(menu(game, 'food').map(i => i.c));
 const multOf = (game, id) => LEVELS[game.prices[id] ?? 1].m * (game.special === id ? SPECIAL_DISCOUNT : 1);
 const priceOf = (game, id) => round10(ITEM[id].price * multOf(game, id));
 const decorScore = b => Object.keys(b.decor).reduce((s, k) => s + DECOR[k].pts, 0);
 
 function dailyCosts(b) {
-  const rent = 20 + 5 * count(b, 'in') + 8 * count(b, 'big') + (b.terrace ? 10 + 3 * count(b, 'out') : 0)
-    + Object.keys(b.up).reduce((s, k) => s + (UPGRADES[k].rent || 0), 0);
+  const rent = at(b, 20 + 5 * count(b, 'in') + 8 * count(b, 'big') + (b.terrace ? 10 + 3 * count(b, 'out') : 0)
+    + Object.keys(b.up).reduce((s, k) => s + (UPGRADES[k].rent || 0), 0));
   const wages = b.staff.reduce((s, w) => s + STAFF[w.role].wage, 0);
   const ads = Object.keys(b.ads).reduce((s, k) => s + ADS[k].cost, 0);
   return { rent, wages, ads };
@@ -187,12 +229,12 @@ function resetDay(b) {
   b.queue = []; b.kitchen = []; b.service = []; b.groups = [];
   b.tables.forEach(t => { t.g = null; });
   b.staff.forEach(w => { w.job = null; });
-  b.today = { noBig: 0, revenue: 0, ingredients: 0, guests: 0, missed: 0, left: 0, happySum: 0, happyN: 0, kitchenLoad: 0, serviceLoad: 0 };
+  b.today = { noBig: 0, deliveries: 0, revenue: 0, ingredients: 0, guests: 0, missed: 0, left: 0, happySum: 0, happyN: 0, kitchenLoad: 0, serviceLoad: 0 };
 }
 function newGame() {
   return {
     money: 250, day: 1, t: OPEN, weather: 'sun', speed: 1,
-    recipes: { spaghetti: true, wasser: true }, equip: { herd: true }, prices: {}, special: null,
+    recipes: { spaghetti: true, wasser: true }, equip: { herd: true }, prices: {}, special: null, off: {}, trends: [],
     branches: [newBranch(0)], summary: null,
   };
 }
@@ -203,14 +245,17 @@ function arrivalChance(b, game) {
   const foods = menu(game, 'food'), drinks = menu(game, 'drink'), all = foods.concat(drinks);
   const variety = 0.6 + 0.07 * foods.length + 0.03 * drinks.length + 0.06 * menuCultures(game).size;
   const decor = 1 + 0.025 * decorScore(b);
-  const ads = 1 + Object.keys(b.ads).reduce((s, k) => s + ADS[k].boost, 0);
+  const ads = 1 + trendMul(game, 'ads') * Object.keys(b.ads).reduce((s, k) => s + ADS[k].boost, 0);
   const special = game.special ? 1.2 : 1;
   const price = all.reduce((s, i) => s + LEVELS[game.prices[i.id] ?? 1].pull, 0) / all.length;
   const rep = 0.4 + b.rep;
-  return 0.035 * curve * variety * decor * ads * special * price * rep * WEATHER[game.weather].pull * SITES[b.site].f;
+  const good = trendSet(game, 'good'), bad = trendSet(game, 'bad');
+  const trend = trendMul(game, 'pull') * (all.some(i => good.has(i.id)) ? 1.15 : 1) * Math.max(0.75, 1 - 0.06 * all.filter(i => bad.has(i.id)).length);
+  const park = b.up.parkplatz ? 1.15 : 1;
+  return 0.035 * curve * variety * decor * ads * special * price * rep * trend * park * WEATHER[game.weather].pull * SITES[b.site].f;
 }
 
-function makeGroup(game) {
+function makeGroup(game, b) {
   const types = GUEST_TYPES.filter(t => game.day >= (t.fromDay || 0));
   const total = types.reduce((s, t) => s + t.w, 0);
   let r = rnd() * total, type = types[0];
@@ -222,13 +267,16 @@ function makeGroup(game) {
   else if (type.id === 'feier') people = ['🥳'].concat(Array.from({ length: size - 1 }, () => pick(ADULTS.concat(['👧', '👦']))));
   else if (type.id === 'business') people = Array.from({ length: size }, () => pick(['🧑‍💼', '👩‍💼', '👨‍💼']));
   else people = Array.from({ length: size }, () => pick(ADULTS));
+  const trendy = rnd() < 0.6, bad = trendSet(game, 'bad');
+  const hype = game.trends.find(t => t.hype);
+  const exp = expectation(b);
   return {
-    id: ++uid, type: type.id, label: type.label, people, size, wait: 0,
-    patience: rint(type.pat[0], type.pat[1]),
-    food: rnd() < 0.4 ? null : pick(Object.keys(CULTURES)), // null = "egal, Hauptsache lecker"
-    drink: rnd() < 0.5 ? null : pick(DRINK_IDS),
-    tol: type.tol ?? pick([0.85, 1, 1, 1.3]), // wie teuer darf es sein
-    amb: pick([0, 0, 0, 1, 2, 3, 4, 6, 8, 10, 12]), // wie schön soll es sein
+    id: ++uid, type: type.id, label: type.label, people, size, wait: 0, trendy,
+    patience: Math.round(rint(type.pat[0], type.pat[1]) * (1 - 0.04 * b.site)),
+    food: hype && rnd() < 0.35 ? hype.hype : rnd() < 0.4 ? null : pick(Object.keys(CULTURES)), // null = "egal, Hauptsache lecker"
+    drink: rnd() < 0.5 ? null : pick(trendy ? DRINK_IDS.filter(d => !bad.has(d)) : DRINK_IDS),
+    tol: (type.tol ?? pick([0.85, 1, 1, 1.3])) + game.trends.reduce((s, t) => s + (t.tol || 0), 0), // wie teuer darf es sein
+    amb: Math.round(pick([0, 0, 0, 1, 2, 3, 4, 6, 8, 10, 12]) * exp), // wie schön soll es sein
     wantsOut: game.weather === 'sun' && rnd() < 0.3,
     wantsKids: !!type.kids && rnd() < 0.6,
     state: 'queue', order: [],
@@ -249,7 +297,7 @@ function seat(g, t, b) {
 }
 
 function arrive(b, game) {
-  const g = makeGroup(game);
+  const g = makeGroup(game, b);
   if (g.size > 4 && !count(b, 'big')) {
     b.today.noBig++;
     return record(b, g, 0, [{ key: 'big', icon: '🎂', text: 'Festtafel für große Gruppen', ok: false }], 'Kein Platz für unsere Feier! 🎂', 0, false);
@@ -265,16 +313,25 @@ function placeOrder(g, b, game) {
   const fav = g.food ? foods.filter(i => i.c === g.food) : [];
   g.foodOk = !g.food || fav.length > 0;
   if (!g.foodOk) b.missingCuisine[g.food] = (b.missingCuisine[g.food] || 0) + 1;
-  const wanted = g.drink && game.recipes[g.drink] ? ITEM[g.drink] : null;
+  const wanted = g.drink && onMenu(game, g.drink) ? ITEM[g.drink] : null;
   g.drinkOk = !g.drink || !!wanted;
   if (!g.drinkOk) b.missingDrink[g.drink] = (b.missingDrink[g.drink] || 0) + 1;
+  // Wer dem Trend folgt, nimmt Angesagtes und meidet Unbeliebtes – wenn es geht.
+  const good = trendSet(game, 'good'), bad = trendSet(game, 'bad');
+  const choose = pool => {
+    if (!g.trendy) return pick(pool);
+    const hot = pool.filter(i => good.has(i.id)), ok = pool.filter(i => !bad.has(i.id));
+    return pick(hot.length ? hot : ok.length ? ok : pool);
+  };
   g.order = [];
   for (let i = 0; i < g.size; i++) {
-    const f = pick(fav.length ? fav : foods), d = wanted || pick(drinks);
+    const f = choose(fav.length ? fav : foods), d = wanted || choose(drinks);
     for (const it of [f, d]) g.order.push({ id: it.id, emoji: it.emoji, kind: it.kind, price: priceOf(game, it.id), mult: multOf(game, it.id) });
     b.kitchen.push({ g, kind: 'cook', item: f });
-    const cost = d.price * 0.25; game.money -= cost; b.today.ingredients += cost;
+    const cost = d.price * 0.25 * ingredientMult(b, game); game.money -= cost; b.today.ingredients += cost;
   }
+  const t = g.trendy && game.trends.find(x => x.bad);
+  g.trend = t ? { icon: t.emoji, name: t.name, ok: !g.order.some(o => bad.has(o.id)) } : null;
   g.pending = g.size;
   g.state = 'waitFood';
   b.service.push({ g, kind: 'drinks' });
@@ -292,6 +349,7 @@ function wishes(g, b) {
   ];
   if (g.wantsOut) w.push({ key: 'out', icon: '☀️', text: 'Draußen sitzen', ok: g.table.area === 'out' });
   if (g.wantsKids) w.push({ key: 'kids', icon: '🧸', text: 'Spielecke für Kinder', ok: !!b.decor.spielecke });
+  if (g.trend) w.push({ key: 'trend', icon: g.trend.icon, text: `Passt zur Stimmung (${g.trend.name})`, ok: g.trend.ok });
   return w;
 }
 
@@ -335,7 +393,7 @@ function takeJob(b, role, game) {
     while (b.kitchen.length) {
       const j = b.kitchen.shift();
       if (j.g.gone) continue;
-      const cost = j.item.price * 0.3; game.money -= cost; b.today.ingredients += cost;
+      const cost = j.item.price * 0.3 * ingredientMult(b, game); game.money -= cost; b.today.ingredients += cost;
       return { ...j, left: Math.ceil(j.item.time * (b.up.kueche ? 0.75 : 1)) };
     }
     return null;
@@ -348,6 +406,7 @@ function takeJob(b, role, game) {
 function finishJob(j, b, game) {
   const g = j.g;
   if (g.gone) return;
+  if (g.delivery) { game.money += g.price; b.today.revenue += g.price; b.today.deliveries++; return; }
   if (j.kind === 'order') placeOrder(g, b, game);
   else if (j.kind === 'cook' && --g.pending === 0) b.service.push({ g, kind: 'serve' });
   else if (j.kind === 'serve') { g.state = 'eating'; g.eat = rint(20, 35); }
@@ -356,6 +415,11 @@ function finishJob(j, b, game) {
 
 function stepBranch(b, game) {
   if (game.t < LAST_IN && rnd() < arrivalChance(b, game)) arrive(b, game);
+  // Lieferdienst: nur Küche, kein Tisch. Bei voller Küche wird abgelehnt.
+  if (b.up.liefer && game.t < LAST_IN && b.kitchen.length < 6 && rnd() < arrivalChance(b, game) * 0.6) {
+    const it = pick(menu(game, 'food'));
+    b.kitchen.push({ g: { delivery: true, price: priceOf(game, it.id) }, kind: 'cook', item: it });
+  }
 
   for (const g of [...b.queue]) {
     const t = freeTable(b, g, game);
@@ -392,11 +456,37 @@ function endDay(game) {
     s.branches.push({ name: SITES[b.site].emoji + ' ' + SITES[b.site].name, profit: d.revenue - d.ingredients - c.rent - c.wages - c.ads });
     resetDay(b);
   }
-  s.profit = s.revenue - s.ingredients - s.rent - s.wages - s.ads;
+  s.tax = taxOf(s.revenue - s.ingredients - s.rent - s.wages - s.ads);
+  game.money -= s.tax;
+  s.profit = s.revenue - s.ingredients - s.rent - s.wages - s.ads - s.tax;
+  s.trendsEnded = game.trends.filter(t => --t.days <= 0);
+  game.trends = game.trends.filter(t => t.days > 0);
+  s.trendsNew = [];
+  if (game.day >= 4 && game.trends.length < 2 && rnd() < 0.5) {
+    const t = rollTrend(game);
+    if (t) { game.trends.push(t); s.trendsNew.push(t); }
+  }
   game.day++; game.t = OPEN;
   game.weather = pick(['sun', 'sun', 'sun', 'cloud', 'cloud', 'cloud', 'rain', 'rain']);
   s.weather = game.weather;
   game.summary = s;
+}
+
+// Neue Stimmung auswürfeln. Was du schon anbietest, wird öfter mal unbeliebt.
+function rollTrend(game) {
+  const offered = ITEMS.filter(i => onMenu(game, i.id)).map(i => i.id);
+  const hc = pick(Object.keys(CULTURES)), mine = [...menuCultures(game)];
+  const opts = Object.entries(TRENDS).map(([id, t]) => ({ id, ...t }));
+  opts.push({ id: 'hype', name: `${CULTURES[hc].name}-Fieber`, emoji: CULTURES[hc].flag, text: `Alle wollen Essen aus ${CULTURES[hc].name}!`, good: foodsOf(hc), hype: hc });
+  if (mine.length > 1) { // nie die einzige Küche, sonst gibt es keinen Ausweg
+    const c = pick(mine);
+    opts.push({ id: 'satt', name: `Genug von ${CULTURES[c].name}`, emoji: '🥱', text: `Essen aus ${CULTURES[c].name} hängt gerade allen zum Hals raus.`, bad: foodsOf(c) });
+  }
+  const free = opts.filter(t => !game.trends.some(a => clash(a, t)));
+  const w = free.map(t => overlap(t.bad, offered) ? 3 : 1);
+  let r = rnd() * w.reduce((a, x) => a + x, 0);
+  const t = free.find((_, i) => (r -= w[i]) < 0);
+  return t && { ...t, days: rint(3, 6) };
 }
 
 function step(game) {
@@ -418,11 +508,15 @@ const ACTIONS = {
     if (!full || full()) return;
     if (spend(game, tableCost(b, area))) b.tables.push({ area, g: null });
   },
-  buyTerrace(game, b) { if (!b.terrace && spend(game, TERRACE_COST)) { b.terrace = true; b.tables.push({ area: 'out', g: null }); } },
+  buyTerrace(game, b) { if (!b.terrace && spend(game, terraceCost(b))) { b.terrace = true; b.tables.push({ area: 'out', g: null }); } },
   buyEquip(game, b, id) { if (!game.equip[id] && spend(game, EQUIP[id].cost)) game.equip[id] = true; },
   buyRecipe(game, b, id) { if (!game.recipes[id] && game.equip[ITEM[id].req] && spend(game, ITEM[id].recipe)) game.recipes[id] = true; },
   price(game, b, id, lv) { game.prices[id] = +lv; },
-  special(game, b, id) { game.special = game.special === id ? null : id; },
+  special(game, b, id) { if (onMenu(game, id)) game.special = game.special === id ? null : id; },
+  toggleOff(game, b, id) {
+    if (game.off[id]) delete game.off[id];
+    else if (game.recipes[id] && menu(game, ITEM[id].kind).length > 1) { game.off[id] = true; if (game.special === id) game.special = null; }
+  },
   hire(game, b, role) {
     if (b.staff.filter(w => w.role === role).length < STAFF[role].max && spend(game, STAFF[role].wage)) b.staff.push({ role, job: null });
   },
@@ -433,9 +527,9 @@ const ACTIONS = {
   },
   buyUpgrade(game, b, id) {
     const u = UPGRADES[id];
-    if (u && !b.up[id] && (!u.needs || u.needs(b)) && spend(game, u.cost)) b.up[id] = true;
+    if (u && !b.up[id] && (!u.needs || u.needs(b)) && spend(game, at(b, u.cost))) b.up[id] = true;
   },
-  buyDecor(game, b, id) { if (!b.decor[id] && spend(game, DECOR[id].cost)) b.decor[id] = true; },
+  buyDecor(game, b, id) { if (!b.decor[id] && spend(game, at(b, DECOR[id].cost))) b.decor[id] = true; },
   toggleAd(game, b, id) { if (b.ads[id]) delete b.ads[id]; else b.ads[id] = true; },
   buyBranch(game, b, site) {
     site = +site;
@@ -447,7 +541,7 @@ const ACTIONS = {
 function serialize(game) {
   return JSON.stringify({
     savedAt: Date.now(), money: game.money, day: game.day, weather: game.weather, speed: game.speed,
-    recipes: game.recipes, equip: game.equip, prices: game.prices, special: game.special,
+    recipes: game.recipes, equip: game.equip, prices: game.prices, special: game.special, off: game.off, trends: game.trends,
     branches: game.branches.map(b => ({
       site: b.site, terrace: b.terrace, tables: b.tables.map(t => ({ area: t.area })),
       staff: b.staff.map(w => ({ role: w.role })), decor: b.decor, ads: b.ads, up: b.up, rep: b.rep,
@@ -463,7 +557,7 @@ function deserialize(json) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { newGame, step, happiness, wishes, ACTIONS, serialize, deserialize, priceOf, dailyCosts, OPEN };
+  module.exports = { newGame, step, happiness, wishes, ACTIONS, serialize, deserialize, priceOf, dailyCosts, OPEN, TRENDS, taxOf, rollTrend, makeGroup, placeOrder, arrivalChance };
 }
 
 // =====================================================================
@@ -489,6 +583,7 @@ if (typeof document !== 'undefined') {
       <div class="pill" title="Tag">📅 Tag ${G.day}</div>
       <div class="pill" title="Wetter heute">${w.emoji} ${w.name}</div>
       <div class="pill" title="Uhrzeit">🕐 ${clock(G.t)}</div>
+      ${G.trends.map(t => `<div class="pill" title="${esc(trendTitle(t))}">${t.emoji} ${t.name}</div>`).join('')}
       <div class="speed">
         ${[[0, '⏸'], [1, '▶'], [2, '⏩'], [4, '⏭']].map(([s, l]) => `<button data-a="speed|${s}" class="${G.speed === s ? 'on' : ''}" title="${s ? s + '× Tempo' : 'Pause'}">${l}</button>`).join('')}
       </div>`;
@@ -497,6 +592,9 @@ if (typeof document !== 'undefined') {
       return `<button data-a="view|${i}" class="${i === view ? 'on' : ''}">${SITES[b.site].emoji} ${SITES[b.site].name} ${avg === null ? '😶' : moodEmoji(avg)}</button>`;
     }).join('');
   }
+
+  const names = ids => ids.filter(id => ITEM[id]).map(id => ITEM[id].emoji + ' ' + ITEM[id].name).join(', ');
+  const trendTitle = t => `${t.text}${t.bad ? ' Unbeliebt: ' + names(t.bad) + '.' : ''}${t.good ? ' Angesagt: ' + names(t.good) + '.' : ''} Noch ${t.days} ${t.days === 1 ? 'Tag' : 'Tage'}.`;
 
   // ----- Restaurant -----
   function groupWish(g) {
@@ -539,7 +637,7 @@ if (typeof document !== 'undefined') {
         <div class="queue">${b.queue.map(g => `<div class="qg" title="${wishTitle(g)}"><span>${g.people.join('')}</span>${patienceBar(g)}</div>`).join('')}</div></div>
       <div class="area inside"><h3>🏠 Drinnen ${decor ? `<span class="decor">${decor}</span>` : ''}</h3><div class="tables">${tin.map(tableHTML).join('')}</div></div>
       ${b.terrace ? `<div class="area terrace"><h3>🌳 Terrasse</h3><div class="tables">${tout.map(tableHTML).join('')}</div></div>` : ''}
-      <div class="area team"><h3>👥 Team <small>· 🍳 ${b.kitchen.length} Gerichte warten auf die Küche</small></h3>
+      <div class="area team"><h3>👥 Team <small>· 🍳 ${b.kitchen.length} Gerichte warten auf die Küche${b.up.liefer ? ` · 🛵 ${b.today.deliveries} geliefert` : ''}</small></h3>
         <div class="workers">${b.staff.map(workerHTML).join('')}</div></div>`;
   }
 
@@ -592,11 +690,15 @@ if (typeof document !== 'undefined') {
           ? 'Die Küche schafft es nicht! Stell einen Koch ein. 🧑‍🍳'
           : 'Die Gäste warten auf Bedienung. Stell einen Kellner ein. 🤵';
       case 'price': return 'Manchen Gästen ist es zu teuer. Stell ein paar Preise auf „günstig“. 💶';
-      case 'amb': return 'Die Gäste wünschen sich ein schöneres Restaurant. Kauf Dekoration! 🌸';
+      case 'amb': return b.site ? 'In dieser feinen Lage erwarten die Gäste viel mehr Deko! 🌸' : 'Die Gäste wünschen sich ein schöneres Restaurant. Kauf Dekoration! 🌸';
       case 'out': return b.terrace ? 'Bei Sonne wollen viele draußen sitzen. Kauf mehr Terrassentische! ☀️' : 'Bei Sonne wollen viele draußen sitzen. Bau eine Terrasse! ☀️';
       case 'table': return 'Gäste warten am Eingang, weil kein Tisch frei ist. Kauf mehr Tische! 🪑';
       case 'big': return 'Große Gruppen brauchen eine Festtafel 🎂 (bei Einrichtung).';
       case 'kids': return 'Familien wünschen sich eine Spielecke für die Kinder. 🧸 (bei Deko)';
+      case 'trend': {
+        const t = G.trends.find(x => x.bad);
+        return t ? `${t.emoji} ${t.name}: ${names(t.bad.filter(id => onMenu(G, id)))} mögen die Gäste gerade nicht. Nimm es ein paar Tage von der Karte (📖) oder biete etwas anderes an!` : 'Die Stimmung hat sich gedreht – schau, was gerade angesagt ist! 📢';
+      }
     }
   }
 
@@ -615,11 +717,11 @@ if (typeof document !== 'undefined') {
     h += row('🪑', `Tisch drinnen (${nIn}/${maxIn(b)})`, '+5 € Miete pro Tag', nIn < maxIn(b) ? buy('buyTable|in', tableCost(b, 'in')) : done(b.up.anbau2 ? 'voll' : 'voll – bau an!'));
     h += b.terrace
       ? row('⛱️', `Terrassentisch (${nOut}/${maxOut(b)})`, 'Bei Regen geschlossen · +3 € Miete', nOut < maxOut(b) ? buy('buyTable|out', tableCost(b, 'out')) : done('voll'))
-      : row('🌳', 'Terrasse bauen', 'Gäste sitzen gern draußen in der Sonne · +10 € Miete', buy('buyTerrace', TERRACE_COST, 'Bauen'));
+      : row('🌳', 'Terrasse bauen', 'Gäste sitzen gern draußen in der Sonne · +10 € Miete', buy('buyTerrace', terraceCost(b), 'Bauen'));
     h += row('🎂', `Festtafel (${nBig}/${MAX_BIG})`, 'Für Geburtstagsfeiern mit 5–8 Gästen · +8 € Miete', nBig < MAX_BIG ? buy('buyTable|big', tableCost(b, 'big')) : done('voll'));
-    h += `<h3>🏗️ Ausbau</h3><p class="hint">Gilt nur für diese Filiale.</p>`;
+    h += `<h3>🏗️ Ausbau</h3><p class="hint">Gilt nur für diese Filiale.${b.site ? ` In dieser Lage kostet alles ${Math.round((lage(b) - 1) * 100)} % mehr.` : ''}</p>`;
     for (const [id, u] of Object.entries(UPGRADES)) {
-      const right = b.up[id] ? done() : u.needs && !u.needs(b) ? locked('🔒 ' + u.needText) : buy('buyUpgrade|' + id, u.cost, 'Bauen');
+      const right = b.up[id] ? done() : u.needs && !u.needs(b) ? locked('🔒 ' + u.needText) : buy('buyUpgrade|' + id, at(b, u.cost), 'Bauen');
       h += row(u.emoji, u.name, u.text, right);
     }
     h += `<h3>🔧 Küchengeräte</h3><p class="hint">Neue Geräte brauchst du für neue Rezepte. Sie kommen in alle Filialen.</p>`;
@@ -635,14 +737,18 @@ if (typeof document !== 'undefined') {
       const right = G.equip[it.req] ? buy('buyRecipe|' + it.id, it.recipe, 'Rezept') : locked(`braucht ${EQUIP[it.req].emoji} ${EQUIP[it.req].name}`);
       return row(it.emoji, it.name, `Normalpreis ${fmt(it.price)}` + (it.time ? ` · ${it.time} Min. Kochzeit` : ''), right);
     }
+    const tag = (G.trends.some(t => t.bad?.includes(it.id)) ? ' 👎 gerade unbeliebt' : '') + (G.trends.some(t => t.good?.includes(it.id)) ? ' 🔥 angesagt' : '');
+    if (G.off[it.id]) return row(it.emoji, it.name, 'Nicht auf der Karte' + tag, `<button class="toggle" data-a="toggleOff|${it.id}" title="wieder auf die Karte">AUS</button>`);
     const lv = G.prices[it.id] ?? 1;
     const lvBtns = LEVELS.map((l, i) => `<button class="lv ${l.cls} ${lv === i ? 'on' : ''}" data-a="price|${it.id}|${i}" title="${l.name}">${l.name}</button>`).join('');
     const star = it.kind === 'food' ? `<button class="star ${G.special === it.id ? 'on' : ''}" data-a="special|${it.id}" title="Tagesangebot: 30 % billiger, lockt mehr Gäste an">⭐</button>` : '';
-    return row(it.emoji, it.name, `Preis: <b>${fmt(priceOf(G, it.id))}</b>${G.special === it.id ? ' ⭐ Angebot!' : ''}`, `<div class="lvs">${lvBtns}${star}</div>`);
+    const off = `<button class="lv" data-a="toggleOff|${it.id}" title="von der Karte nehmen (Rezept bleibt)">🚫</button>`;
+    return row(it.emoji, it.name, `Preis: <b>${fmt(priceOf(G, it.id))}</b>${G.special === it.id ? ' ⭐ Angebot!' : ''}${tag}`, `<div class="lvs">${lvBtns}${star}${off}</div>`);
   }
 
   function shopKarte() {
-    let h = `<p class="hint">🟢 günstig = mehr Gäste kommen · 🔴 teuer = mehr Geld, aber sparsame Gäste sind unzufrieden. ⭐ = Tagesangebot (30 % billiger, lockt Gäste an).</p>`;
+    let h = `<p class="hint">🟢 günstig = mehr Gäste kommen · 🔴 teuer = mehr Geld, aber sparsame Gäste sind unzufrieden. ⭐ = Tagesangebot (30 % billiger, lockt Gäste an). 🚫 = von der Karte nehmen, z. B. wenn es gerade unbeliebt ist 👎.</p>`;
+    if (G.trends.length) h += G.trends.map(t => `<p class="hint">📢 <b>${t.emoji} ${t.name}:</b> ${esc(trendTitle(t))}</p>`).join('');
     for (const [c, info] of Object.entries(CULTURES)) {
       h += `<h3>${info.flag} ${info.name}</h3>` + ITEMS.filter(i => i.c === c && i.kind === 'food').map(itemRow).join('');
     }
@@ -666,8 +772,8 @@ if (typeof document !== 'undefined') {
   }
 
   function shopDeko(b) {
-    let h = `<p class="hint">Deko macht das Restaurant gemütlich: Es kommen mehr Gäste und sie sind zufriedener. Gemütlichkeit: <b>${decorScore(b)}</b> Punkte</p>`;
-    for (const [id, d] of Object.entries(DECOR)) h += row(d.emoji, d.name, `+${d.pts} Gemütlichkeit`, b.decor[id] ? done() : buy('buyDecor|' + id, d.cost));
+    let h = `<p class="hint">Deko macht das Restaurant gemütlich: Es kommen mehr Gäste und sie sind zufriedener. Gemütlichkeit: <b>${decorScore(b)}</b> Punkte · die anspruchsvollsten Gäste hier wünschen sich bis zu <b>${Math.round(12 * expectation(b))}</b>.</p>`;
+    for (const [id, d] of Object.entries(DECOR)) h += row(d.emoji, d.name, `+${d.pts} Gemütlichkeit`, b.decor[id] ? done() : buy('buyDecor|' + id, at(b, d.cost)));
     return h;
   }
 
@@ -681,7 +787,7 @@ if (typeof document !== 'undefined') {
   }
 
   function shopFilialen() {
-    let h = `<p class="hint">Eine neue Filiale startet mit 1 Tisch, 1 Koch und 1 Kellner. Speisekarte und Küchengeräte gelten überall. Alle Filialen verdienen gleichzeitig Geld!</p>`;
+    let h = `<p class="hint">Eine neue Filiale startet mit 1 Tisch, 1 Koch und 1 Kellner. Speisekarte und Küchengeräte gelten überall. Alle Filialen verdienen gleichzeitig Geld! Aber: In besseren Lagen ist alles teurer und die Gäste sind anspruchsvoller.</p>`;
     SITES.forEach((s, i) => {
       const right = i < G.branches.length
         ? (i === view ? done('du bist hier') : `<button class="buy" data-a="view|${i}">Ansehen</button>`)
@@ -716,7 +822,7 @@ if (typeof document !== 'undefined') {
       <p class="big-msg">${s.profit >= 0 ? '🎉 Super, du hast heute Gewinn gemacht!' : '😟 Heute hast du mehr ausgegeben als eingenommen.'}</p>
       <table class="costs">
         ${line('💶 Einnahmen von Gästen', s.revenue, 'plus')}
-        ${line('🥕 Zutaten', -s.ingredients)}${line('🏠 Miete & Strom', -s.rent)}${line('👥 Löhne', -s.wages)}${line('📣 Werbung', -s.ads)}
+        ${line('🥕 Zutaten', -s.ingredients)}${line('🏠 Miete & Strom', -s.rent)}${line('👥 Löhne', -s.wages)}${line('📣 Werbung', -s.ads)}${s.tax ? line('🏛️ Steuern', -s.tax) : ''}
         <tr class="${s.profit >= 0 ? 'plus' : 'minus'} total"><th>${s.profit >= 0 ? 'Gewinn' : 'Verlust'}</th><th>${s.profit >= 0 ? '+' : '−'} ${fmt(Math.abs(s.profit))}</th></tr>
       </table>
       ${s.branches.length > 1 ? `<p class="hint">${s.branches.map(x => `${x.name}: ${x.profit >= 0 ? '+' : '−'}${money(Math.abs(x.profit))}`).join(' · ')}</p>` : ''}
@@ -725,6 +831,9 @@ if (typeof document !== 'undefined') {
         <div class="stat"><span>Zufriedenheit</span><b>${moodEmoji(avg)} ${avg}%</b></div>
         <div class="stat"><span>Verpasst</span><b>${s.missed + s.left}</b></div>
       </div>
+      ${s.tax ? '<p class="hint">🏛️ Wer viel verdient, zahlt Steuern an die Stadt – für Schulen, Straßen und Spielplätze. Je mehr Gewinn, desto mehr Steuern.</p>' : ''}
+      ${s.trendsNew.map(t => `<p>📢 <b>Neue Stimmung: ${t.emoji} ${t.name}</b><br><small>${esc(trendTitle(t))}</small></p>`).join('')}
+      ${s.trendsEnded.map(t => `<p>👋 ${t.emoji} ${t.name} ist vorbei.</p>`).join('')}
       <p>Wetter morgen: <b>${w.emoji} ${w.name}</b>${s.weather === 'rain' ? ' – die Terrasse bleibt zu.' : ''}</p>
       <button class="go" data-a="nextDay">Nächster Tag ▶</button>`);
   }

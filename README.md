@@ -15,6 +15,8 @@ Spielstand liegt im `localStorage` des Browsers.
 
 ## Balancing
 Alle Zahlen (Preise, Löhne, Geduld, Gästeandrang) stehen als Konstanten oben in `game.js`.
+Gegen Langeweile im Late-Game: `TRENDS` (wechselnde Gäste-Stimmungen, oft gegen Angebotenes), `TAX` (Steuer-Stufen),
+`lage()` (bessere Filiale = alles teurer) und `expectation()` (gute Lage + guter Ruf = anspruchsvollere Gäste).
 
 ## Kinder-Profile & Cloud-Spielstand (Cloudflare Pages)
 Beim Start: „Wer spielt heute?“ → Kind antippen → 4-stelliger Geheimcode. Neues Kind: Name, Bild, Code (2× eingeben).
