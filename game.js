@@ -5,8 +5,11 @@ const CUR = '€';
 const OPEN = 600, LAST_IN = 1260, CLOSE = 1320, HARD_CLOSE = 1380; // Minuten: 10:00, 21:00, 22:00, 23:00
 const HOUR_CURVE = { 10: 0.4, 11: 0.8, 12: 1.7, 13: 1.4, 14: 0.6, 15: 0.5, 16: 0.5, 17: 0.8, 18: 1.4, 19: 1.6, 20: 1.1 };
 const SAVE_KEY = 'adrians-restaurant-v1';
-const CODE_KEY = 'adrians-restaurant-code';
-const SYNC_URL = 'https://adrians-restaurant-sync.pages.dev/api/save/';
+const PROFILES_KEY = 'adrians-restaurant-profiles';
+const SAVE_PREFIX = 'adrians-restaurant-save:';
+const API_URL = 'https://adrians-restaurant-sync.pages.dev/api/';
+const NAME_RE = /^[\p{L}\d][\p{L}\d \-]{0,14}[\p{L}\d]$/u; // gleich wie im Server
+const nameKey = n => n.trim().toLowerCase().replace(/\s+/g, ' ');
 
 const CULTURES = {
   it: { name: 'Italien', flag: '🇮🇹' }, at: { name: 'Österreich', flag: '🇦🇹' }, ch: { name: 'Schweiz', flag: '🇨🇭' },
@@ -441,14 +444,13 @@ if (typeof document !== 'undefined') {
   const barColor = p => p < 50 ? 'var(--good)' : p < 100 ? 'var(--warn)' : 'var(--bad)';
   const stars = r => '★'.repeat(Math.round(r * 5)) + '☆'.repeat(5 - Math.round(r * 5));
 
-  function save() { try { localStorage.setItem(SAVE_KEY, serialize(G)); } catch (e) { /* privat-Modus: dann eben ohne Speichern */ } }
-  function load() { try { const s = localStorage.getItem(SAVE_KEY); return s ? deserialize(s) : null; } catch (e) { return null; } }
 
   // ----- Kopfzeile -----
   function renderTop() {
     const w = WEATHER[G.weather];
     $('top').innerHTML = `
       <h1>🍽️ Adrians Restaurant</h1>
+      <div class="pill" title="Wer spielt">${ME.avatar} ${esc(ME.name)}</div>
       <div class="pill money ${G.money < 0 ? 'neg' : ''}" title="Dein Geld">💰 ${money(G.money)}</div>
       <div class="pill" title="Tag">📅 Tag ${G.day}</div>
       <div class="pill" title="Wetter heute">${w.emoji} ${w.name}</div>
@@ -692,66 +694,178 @@ if (typeof document !== 'undefined') {
       <button class="go" data-a="close">Los geht's! ▶</button>`);
   }
 
-  // ----- Cloud-Spielstand (Cloudflare) -----
-  let cloudStatus = '';
-  const getCode = () => { try { return localStorage.getItem(CODE_KEY); } catch (e) { return null; } };
-  function setCode(c) { try { c ? localStorage.setItem(CODE_KEY, c) : localStorage.removeItem(CODE_KEY); } catch (e) { /* egal */ } }
-  function newCode() {
-    const W = ['PIZZA', 'TACO', 'SUSHI', 'RAMEN', 'CURRY', 'BURGER', 'PASTA', 'KEBAB', 'CREPE', 'DONUT', 'MANGO', 'KIWI', 'MELONE', 'KAKAO', 'BANANE', 'APFEL', 'NUDEL', 'REIS', 'TOMATE', 'KAROTTE', 'WAFFEL', 'MUFFIN', 'BREZEL', 'GURKE'];
-    const r = new Uint32Array(3); crypto.getRandomValues(r);
-    return `${W[r[0] % W.length]}-${W[r[1] % W.length]}-${String(r[2] % 10000).padStart(4, '0')}`;
+  // ----- Kinder-Profile & Login -----
+  // Profile auf diesem Gerät: [{name, avatar, salt, hash}]. Der Geheimcode prüft der Server (Cloudflare),
+  // lokal nur zur schnellen Anmeldung. Spielstand pro Kind lokal + in der Cloud, der neuere gewinnt.
+  const AVATARS = ['🧒', '👦', '👧', '🧑', '👱', '👩‍🦰', '🦸', '🧙', '🧑‍🚀', '🐱', '🐶', '🦊', '🐼', '🐸', '🦄', '🐯'];
+  let ME = null, L = { screen: 'pick', msg: '' }, cloudStatus = '', loopStarted = false;
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* privat-Modus */ } },
+  };
+  const profiles = () => store.get(PROFILES_KEY, []);
+  const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  async function pinHash(salt, pin) {
+    const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + ':' + pin));
+    return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
   }
+  async function addProfile(name, avatar, pin) {
+    const salt = crypto.randomUUID();
+    const list = profiles().filter(p => nameKey(p.name) !== nameKey(name));
+    list.push({ name, avatar, salt, hash: await pinHash(salt, pin) });
+    store.set(PROFILES_KEY, list);
+  }
+  async function api(action, body) {
+    const r = await fetch(API_URL + action, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: r.status, data: await r.json().catch(() => null) };
+  }
+  function apiError(res) {
+    if (res.status === 401) return `❌ Falscher Code. Noch ${res.data.triesLeft} Versuche.`;
+    if (res.status === 423) return `🔒 Zu viele falsche Versuche. Warte ${res.data.retryMin} Minuten.`;
+    if (res.status === 404) return '🤔 Kein Kind mit diesem Namen gefunden. Richtig geschrieben?';
+    return '⚠️ Etwas ist schiefgegangen. Probier es nochmal.';
+  }
+
+  function save() { if (G && ME) store.set(SAVE_PREFIX + nameKey(ME.name), JSON.parse(serialize(G))); }
   async function cloudPush(keepalive = false) {
-    const code = getCode(); if (!code) return;
+    if (!G || !ME) return;
     try {
-      const r = await fetch(SYNC_URL + code, { method: 'PUT', body: serialize(G), headers: { 'Content-Type': 'application/json' }, keepalive });
-      cloudStatus = r.ok ? '✅ gespeichert um ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '⚠️ Fehler beim Speichern';
-    } catch (e) { cloudStatus = '📴 offline – wird später gespeichert'; }
-  }
-  async function cloudGet(code) {
-    const r = await fetch(SYNC_URL + encodeURIComponent(code), { cache: 'no-store' });
-    return r.ok ? r.text() : null;
-  }
-  async function cloudPull() { // beim Start: neuerer Stand gewinnt
-    const code = getCode(); if (!code) return;
-    try {
-      const remote = await cloudGet(code);
-      if (remote && JSON.parse(remote).savedAt > (G.savedAt || 0)) { G = deserialize(remote); view = 0; save(); shopDirty = true; render(); }
-      cloudStatus = '✅ verbunden';
+      const r = await fetch(API_URL + 'save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive,
+        body: JSON.stringify({ name: ME.name, pin: ME.pin, save: JSON.parse(serialize(G)) }) });
+      cloudStatus = r.ok ? '☁️ gespeichert ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '⚠️ Cloud-Fehler';
     } catch (e) { cloudStatus = '📴 offline'; }
+    if ($('cloudStatus')) $('cloudStatus').textContent = cloudStatus;
   }
-  async function cloudLoadCode(raw) {
-    const code = raw.trim().toUpperCase().replace(/\s+/g, '-');
-    const msg = t => { $('cloudMsg').textContent = t; };
-    try {
-      const remote = await cloudGet(code);
-      if (!remote) return msg('❌ Diesen Code gibt es nicht. Genau abgeschrieben?');
-      const d = JSON.parse(remote);
-      if (!confirm(`Spielstand von Tag ${d.day} mit ${Math.round(d.money)} ${CUR} laden? Dein jetziges Spiel auf diesem Gerät wird ersetzt.`)) return;
-      G = deserialize(remote); view = 0; setCode(code); save(); shopDirty = true; cloudStatus = '✅ geladen';
-      closeModal(); render();
-    } catch (e) { msg('📴 Keine Verbindung zum Internet.'); }
+  function useNewer(remote) { // ersetzt G, wenn der Cloud-Stand neuer ist
+    if (remote && remote.savedAt > (G.savedAt || 0)) { G = deserialize(JSON.stringify(remote)); view = 0; save(); shopDirty = true; render(); }
   }
-  function showCloud() {
-    const code = getCode();
-    modal(`
-      <h2>☁️ Spielstand in der Cloud</h2>
-      ${code ? `<p>Dein Spielcode:</p><p class="code">${code}</p>
-        <p>✏️ Schreib ihn dir auf! Damit spielst du auf jedem Gerät weiter. Gespeichert wird automatisch jeden Abend.</p>
-        <p class="hint">${cloudStatus}</p>
-        <button class="go" data-a="cloudPush">Jetzt speichern ☁️</button>`
-      : `<p>Speichere dein Restaurant in der Cloud, dann kannst du auf einem anderen Gerät weiterspielen.</p>
-        <button class="go" data-a="cloudOn">Cloud-Speichern einschalten ☁️</button>`}
-      <h3 style="margin-top:18px">📲 Auf diesem Gerät mit Code weiterspielen</h3>
-      <div class="codein"><input id="codeIn" placeholder="PIZZA-TACO-1234" autocomplete="off" autocapitalize="characters"><button class="buy" data-a="cloudLoad">Laden</button></div>
-      <p id="cloudMsg" class="hint"></p>
-      <button class="reset" data-a="close">Schließen</button>`);
+
+  function startGame(name, avatar, pin, remote) {
+    ME = { name, avatar, pin };
+    const local = store.get(SAVE_PREFIX + nameKey(name), null);
+    const best = [local, remote].filter(Boolean).sort((a, b) => b.savedAt - a.savedAt)[0];
+    G = best ? deserialize(JSON.stringify(best)) : newGame();
+    view = 0; tab = 'einrichtung'; shopDirty = true; cloudStatus = '';
+    $('login').hidden = true;
+    if (!best) showWelcome();
+    save(); render();
+    if (!loopStarted) { loopStarted = true; setInterval(tick, 250); }
   }
+  function logout() {
+    save(); cloudPush(true);
+    G = null; ME = null; closeModal();
+    L = { screen: 'pick', msg: '' }; renderLogin();
+  }
+
+  const pad = () => `
+    <div class="dots">${[0, 1, 2, 3].map(i => `<span class="${i < (L.pin || '').length ? 'on' : ''}"></span>`).join('')}</div>
+    <div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-l="key|${n}">${n}</button>`).join('')}
+      <button data-l="key|del" title="löschen">⌫</button><button data-l="key|0">0</button><span></span></div>`;
+  const back = `<button class="link" data-l="back">← zurück</button>`;
+  function renderLogin() {
+    const el = $('login'); el.hidden = false;
+    const msg = L.msg ? `<p class="lmsg">${L.msg}</p>` : '';
+    const busy = L.busy ? '<p class="hint">⏳ einen Moment …</p>' : '';
+    let h;
+    if (L.screen === 'pick') {
+      h = `<h1>🍽️ Adrians Restaurant</h1><h2>Wer spielt heute?</h2>
+        <div class="kids">${profiles().map((p, i) => `<button class="kid" data-l="choose|${i}"><span>${p.avatar}</span>${esc(p.name)}</button>`).join('')}
+          <button class="kid new" data-l="new"><span>➕</span>Neues Kind</button></div>
+        <button class="link" data-l="remote">📲 Ich habe schon ein Restaurant auf einem anderen Gerät</button>`;
+    } else if (L.screen === 'pin' || L.screen === 'remotePin') {
+      h = `<div class="who"><span>${L.avatar || '🔑'}</span>${esc(L.name)}</div><h2>Gib deinen Geheimcode ein</h2>${pad()}${msg}${busy}${back}`;
+    } else if (L.screen === 'new') {
+      h = `<h2>👋 Wie heißt du?</h2>
+        <input id="nameIn" maxlength="16" placeholder="Dein Name" value="${esc(L.name || '')}" autocomplete="off">
+        <h3>Such dir ein Bild aus:</h3>
+        <div class="avatars">${AVATARS.map(a => `<button class="${a === L.avatar ? 'on' : ''}" data-l="avatar|${a}">${a}</button>`).join('')}</div>
+        ${msg}<button class="go" data-l="newNext">Weiter ▶</button>${back}`;
+    } else if (L.screen === 'newPin' || L.screen === 'newPin2') {
+      h = `<div class="who"><span>${L.avatar}</span>${esc(L.name)}</div>
+        <h2>${L.screen === 'newPin' ? '🔑 Denk dir einen Geheimcode aus' : '🔁 Nochmal zur Kontrolle'}</h2>
+        <p class="hint">${L.screen === 'newPin' ? '4 Zahlen. Merk sie dir gut – oder sag sie Mama oder Papa! Damit kommst du später wieder in dein Restaurant.' : 'Gib den gleichen Code nochmal ein.'}</p>
+        ${pad()}${msg}${busy}${back}`;
+    } else if (L.screen === 'remote') {
+      h = `<h2>📲 Wie heißt dein Restaurant-Kind?</h2>
+        <p class="hint">Genau so, wie du es auf dem anderen Gerät angelegt hast.</p>
+        <input id="nameIn" maxlength="16" placeholder="Dein Name" value="${esc(L.name || '')}" autocomplete="off">
+        ${msg}<button class="go" data-l="remoteNext">Weiter ▶</button>${back}`;
+    }
+    el.innerHTML = `<div class="lcard">${h}</div>`;
+    const inp = $('nameIn'); if (inp) inp.focus();
+  }
+
+  async function pinComplete() {
+    const pin = L.pin;
+    if (L.screen === 'pin') {
+      const p = profiles()[L.idx];
+      if (await pinHash(p.salt, pin) !== p.hash) { L.pin = ''; L.msg = '❌ Falscher Code. Probier es nochmal!'; return renderLogin(); }
+      startGame(p.name, p.avatar, pin, null);
+      api('login', { name: p.name, pin }).then(r => { if (r.status === 200) useNewer(r.data.save); }).catch(() => {});
+    } else if (L.screen === 'remotePin') {
+      L.busy = true; renderLogin();
+      try {
+        const r = await api('login', { name: L.name, pin });
+        L.busy = false;
+        if (r.status !== 200) { L.pin = ''; L.msg = apiError(r); return renderLogin(); }
+        await addProfile(r.data.name, r.data.avatar, pin);
+        startGame(r.data.name, r.data.avatar, pin, r.data.save);
+      } catch (e) { L.busy = false; L.pin = ''; L.msg = '📴 Keine Internetverbindung.'; renderLogin(); }
+    } else if (L.screen === 'newPin') {
+      L.first = pin; L.pin = ''; L.msg = ''; L.screen = 'newPin2'; renderLogin();
+    } else if (L.screen === 'newPin2') {
+      if (pin !== L.first) { L.pin = ''; L.first = ''; L.msg = '❌ Die Codes sind nicht gleich. Denk dir nochmal einen aus!'; L.screen = 'newPin'; return renderLogin(); }
+      const first = !profiles().length;
+      const legacy = first ? store.get(SAVE_KEY, null) : null; // alter Spielstand von vor den Profilen
+      L.busy = true; renderLogin();
+      try {
+        const r = await api('create', { name: L.name, pin, avatar: L.avatar, save: legacy });
+        L.busy = false;
+        if (r.status === 409) { L.pin = ''; L.msg = `😮 „${esc(L.name)}“ gibt es schon. Nimm z. B. „${esc(L.name)} 2“ oder hänge deinen Nachnamen an.`; L.screen = 'new'; return renderLogin(); }
+        if (r.status !== 201) { L.pin = ''; L.msg = '⚠️ Das hat nicht geklappt. Probier es nochmal.'; return renderLogin(); }
+        await addProfile(r.data.name, r.data.avatar, pin);
+        if (legacy) { store.set(SAVE_PREFIX + nameKey(r.data.name), legacy); try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem('adrians-restaurant-code'); } catch (e) { /* egal */ } }
+        startGame(r.data.name, r.data.avatar, pin, null);
+      } catch (e) { L.busy = false; L.pin = ''; L.msg = '📴 Keine Internetverbindung. Zum Anlegen braucht man Internet.'; renderLogin(); }
+    }
+  }
+
+  function loginAction(act, arg) {
+    if (L.busy) return;
+    const inp = $('nameIn'); if (inp) L.name = inp.value.trim().replace(/\s+/g, ' ');
+    if (act === 'choose') { const p = profiles()[+arg]; L = { screen: 'pin', idx: +arg, name: p.name, avatar: p.avatar, pin: '', msg: '' }; }
+    else if (act === 'new') L = { screen: 'new', name: '', avatar: AVATARS[0], msg: '' };
+    else if (act === 'remote') L = { screen: 'remote', name: '', msg: '' };
+    else if (act === 'back') L = { screen: L.screen === 'newPin2' ? 'newPin' : L.screen === 'newPin' ? 'new' : L.screen === 'remotePin' ? 'remote' : 'pick', name: L.name, avatar: L.avatar, idx: L.idx, pin: '', msg: '' };
+    else if (act === 'avatar') L.avatar = arg;
+    else if (act === 'newNext' || act === 'remoteNext') {
+      if (!NAME_RE.test(L.name)) { L.msg = '✏️ Der Name braucht 2 bis 16 Buchstaben oder Zahlen.'; return renderLogin(); }
+      if (act === 'newNext' && profiles().some(p => nameKey(p.name) === nameKey(L.name))) { L.msg = '😮 Dieses Kind gibt es auf diesem Gerät schon. Geh zurück und tipp drauf!'; return renderLogin(); }
+      Object.assign(L, { screen: act === 'newNext' ? 'newPin' : 'remotePin', pin: '', msg: '' });
+    } else if (act === 'key') {
+      L.pin = arg === 'del' ? (L.pin || '').slice(0, -1) : ((L.pin || '') + arg).slice(0, 4);
+      if (L.pin.length === 4) { renderLogin(); return pinComplete(); }
+    }
+    renderLogin();
+  }
+  $('login').addEventListener('click', e => {
+    const el = e.target.closest('[data-l]');
+    if (el) { const [a, arg] = el.dataset.l.split('|'); loginAction(a, arg); }
+  });
+  document.addEventListener('keydown', e => {
+    if ($('login').hidden || e.target.tagName === 'INPUT') {
+      if (e.key === 'Enter' && e.target.id === 'nameIn') loginAction(L.screen === 'new' ? 'newNext' : 'remoteNext');
+      return;
+    }
+    if (!/^(pin|remotePin|newPin|newPin2)$/.test(L.screen)) return;
+    if (/^\d$/.test(e.key)) loginAction('key', e.key);
+    else if (e.key === 'Backspace') loginAction('key', 'del');
+  });
 
   // ----- Klicks -----
   document.addEventListener('click', e => {
     const el = e.target.closest('[data-a]');
-    if (!el || el.disabled) return;
+    if (!el || el.disabled || !G) return;
     const [act, ...args] = el.dataset.a.split('|');
     const b = G.branches[view];
     if (act === 'speed') G.speed = +args[0];
@@ -759,11 +873,8 @@ if (typeof document !== 'undefined') {
     else if (act === 'tab') tab = args[0];
     else if (act === 'nextDay') { G.summary = null; closeModal(); }
     else if (act === 'close') closeModal();
-    else if (act === 'cloud') showCloud();
-    else if (act === 'cloudOn') { setCode(newCode()); cloudPush().then(showCloud); }
-    else if (act === 'cloudPush') cloudPush().then(showCloud);
-    else if (act === 'cloudLoad') { cloudLoadCode($('codeIn').value); return; }
-    else if (act === 'reset') { if (confirm('Wirklich ganz von vorne anfangen? Alles geht verloren!')) { G = newGame(); view = 0; setCode(null); save(); showWelcome(); } }
+    else if (act === 'logout') return logout();
+    else if (act === 'reset') { if (confirm('Wirklich ganz von vorne anfangen? Alles geht verloren!')) { G = newGame(); view = 0; save(); cloudPush(); showWelcome(); } }
     else if (ACTIONS[act]) { ACTIONS[act](G, b, ...args); save(); if (act === 'buyBranch') view = G.branches.length - 1; }
     shopDirty = true;
     render();
@@ -776,17 +887,13 @@ if (typeof document !== 'undefined') {
   }
 
   function tick() {
-    if (!$('modal').hidden || !G.speed) return;
+    if (!G || !$('modal').hidden || !G.speed) return;
     for (let i = 0; i < G.speed && !G.summary; i++) step(G);
     if (++ticks % 40 === 0) save();
     if (G.summary) { save(); cloudPush(); shopDirty = true; showSummary(); }
     render();
   }
 
-  G = load();
-  if (!G) { G = newGame(); showWelcome(); }
-  render();
-  cloudPull();
   document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); cloudPush(true); } });
-  setInterval(tick, 250);
+  renderLogin();
 }

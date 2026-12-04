@@ -16,8 +16,11 @@ Spielstand liegt im `localStorage` des Browsers.
 ## Balancing
 Alle Zahlen (Preise, Löhne, Geduld, Gästeandrang) stehen als Konstanten oben in `game.js`.
 
-## Cloud-Spielstand (Cloudflare Pages)
-Ordner `cloud/`: Pages Function `GET/PUT /api/save/<SPIELCODE>`, Speicher in Cloudflare KV (Binding `SAVES`).
-Im Spiel: „☁️ Cloud-Spielstand“ → Code (z. B. `KIWI-PASTA-2071`) aufschreiben → auf anderem Gerät eingeben.
-Automatisch hochgeladen jeden Spielabend und beim Verlassen der Seite; beim Start gewinnt der neuere Stand.
+## Kinder-Profile & Cloud-Spielstand (Cloudflare Pages)
+Beim Start: „Wer spielt heute?“ → Kind antippen → 4-stelliger Geheimcode. Neues Kind: Name, Bild, Code (2× eingeben).
+Auf einem anderen Gerät: „Ich habe schon ein Restaurant …“ → Name + Code.
+
+Ordner `cloud/`: Pages Function `POST /api/{create,login,save}`, Daten in Cloudflare KV (Binding `SAVES`, Schlüssel `p:<name>`).
+Code wird serverseitig geprüft (gesalzener SHA-256), nach 5 Fehlversuchen 15 Min. gesperrt. Namen sind weltweit eindeutig.
+Spielstand: lokal pro Kind + Cloud (jeden Spielabend, beim Verlassen, beim Abmelden); beim Anmelden gewinnt der neuere.
 Deploy: `cd cloud && npx wrangler pages deploy --branch main`
