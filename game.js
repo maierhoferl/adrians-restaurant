@@ -83,6 +83,8 @@ const DECOR = {
   spielecke: { name: 'Spielecke für Kinder', emoji: '🧸', cost: 350, pts: 2 },
   aquarium: { name: 'Aquarium', emoji: '🐠', cost: 500, pts: 4 },
   brunnen: { name: 'Zimmerbrunnen', emoji: '⛲', cost: 900, pts: 5 },
+  klavier: { name: 'Klavier', emoji: '🎹', cost: 1500, pts: 6 },
+  kronleuchter: { name: 'Kronleuchter', emoji: '🪩', cost: 2500, pts: 8 },
 };
 
 const ADS = {
@@ -91,6 +93,7 @@ const ADS = {
   plakat: { name: 'Großes Plakat', emoji: '🪧', cost: 40, boost: 0.4 },
   internet: { name: 'Internet-Werbung', emoji: '📱', cost: 60, boost: 0.55 },
   radio: { name: 'Radio-Werbung', emoji: '📻', cost: 90, boost: 0.7 },
+  tv: { name: 'Fernsehwerbung', emoji: '📺', cost: 160, boost: 1 },
 };
 
 const STAFF = {
@@ -107,10 +110,24 @@ const SITES = [
   { name: 'Altstadt', emoji: '🏰', cost: 6000, f: 1.3 },
   { name: 'Seeufer', emoji: '🌊', cost: 12000, f: 1.4 },
   { name: 'Bergdorf', emoji: '🏔️', cost: 25000, f: 1.5 },
+  { name: 'Flughafen', emoji: '✈️', cost: 50000, f: 1.65 },
+  { name: 'Großstadt', emoji: '🏙️', cost: 100000, f: 1.8 },
 ];
 
-const MAX_IN = 8, MAX_OUT = 6, TERRACE_COST = 600;
-const tableCost = (b, area) => area === 'in' ? 80 + 40 * count(b, 'in') : 100 + 30 * count(b, 'out');
+// Ausbau pro Filiale. needs = was vorher da sein muss.
+const UPGRADES = {
+  bank: { name: 'Wartebank', emoji: '🛋️', cost: 150, text: 'Am Eingang warten 5 statt 2 Gruppen' },
+  kasse: { name: 'Kassensystem', emoji: '🧾', cost: 400, text: 'Bestellen und Bezahlen geht schneller' },
+  kueche: { name: 'Profi-Küche', emoji: '♨️', cost: 900, text: 'Alle Gerichte 25 % schneller fertig' },
+  anbau1: { name: 'Anbau', emoji: '🏗️', cost: 1500, text: '+4 Tischplätze drinnen · +15 € Miete', rent: 15 },
+  anbau2: { name: 'Zweiter Stock', emoji: '🏢', cost: 4000, text: '+4 weitere Tischplätze drinnen · +25 € Miete', rent: 25, needs: b => b.up.anbau1, needText: 'erst den Anbau' },
+  terrasse2: { name: 'Große Terrasse', emoji: '🏖️', cost: 1200, text: '+4 Plätze auf der Terrasse', needs: b => b.terrace, needText: 'erst die Terrasse' },
+};
+const MAX_BIG = 2, TERRACE_COST = 600;
+const maxIn = b => 8 + (b.up.anbau1 ? 4 : 0) + (b.up.anbau2 ? 4 : 0);
+const maxOut = b => 6 + (b.up.terrasse2 ? 4 : 0);
+const maxQueue = b => b.up.bank ? 5 : 2;
+const tableCost = (b, area) => area === 'in' ? 80 + 40 * count(b, 'in') : area === 'out' ? 100 + 30 * count(b, 'out') : 450 + 250 * count(b, 'big');
 const count = (b, area) => b.tables.filter(t => t.area === area).length;
 
 const WEATHER = {
@@ -125,6 +142,7 @@ const GUEST_TYPES = [
   { id: 'familie', label: 'Familie', w: 2.5, size: [3, 4], pat: [25, 40], tol: 0.85, kids: true },
   { id: 'senioren', label: 'Senioren', w: 1.2, size: [2, 2], pat: [40, 60] },
   { id: 'business', label: 'Geschäftsleute', w: 1.3, size: [1, 2], pat: [20, 30], tol: 1.3 },
+  { id: 'feier', label: 'Geburtstagsfeier', w: 0.7, size: [5, 8], pat: [30, 45], tol: 1, kids: true, fromDay: 4 },
 ];
 const ADULTS = ['👩', '👨', '🧑', '👱‍♀️', '👱', '👩‍🦰', '👨‍🦱'];
 
@@ -148,7 +166,8 @@ const priceOf = (game, id) => round10(ITEM[id].price * multOf(game, id));
 const decorScore = b => Object.keys(b.decor).reduce((s, k) => s + DECOR[k].pts, 0);
 
 function dailyCosts(b) {
-  const rent = 20 + 5 * count(b, 'in') + (b.terrace ? 10 + 3 * count(b, 'out') : 0);
+  const rent = 20 + 5 * count(b, 'in') + 8 * count(b, 'big') + (b.terrace ? 10 + 3 * count(b, 'out') : 0)
+    + Object.keys(b.up).reduce((s, k) => s + (UPGRADES[k].rent || 0), 0);
   const wages = b.staff.reduce((s, w) => s + STAFF[w.role].wage, 0);
   const ads = Object.keys(b.ads).reduce((s, k) => s + ADS[k].cost, 0);
   return { rent, wages, ads };
@@ -159,7 +178,7 @@ function newBranch(site) {
   const b = {
     site, tables: [{ area: 'in' }], terrace: false,
     staff: site === 0 ? [{ role: 'chef' }] : [{ role: 'koch' }, { role: 'kellner' }],
-    decor: {}, ads: {}, rep: site === 0 ? 0.6 : 0.5, feed: [], missingCuisine: {}, missingDrink: {},
+    decor: {}, ads: {}, up: {}, rep: site === 0 ? 0.6 : 0.5, feed: [], missingCuisine: {}, missingDrink: {},
   };
   resetDay(b);
   return b;
@@ -168,7 +187,7 @@ function resetDay(b) {
   b.queue = []; b.kitchen = []; b.service = []; b.groups = [];
   b.tables.forEach(t => { t.g = null; });
   b.staff.forEach(w => { w.job = null; });
-  b.today = { revenue: 0, ingredients: 0, guests: 0, missed: 0, left: 0, happySum: 0, happyN: 0, kitchenLoad: 0, serviceLoad: 0 };
+  b.today = { noBig: 0, revenue: 0, ingredients: 0, guests: 0, missed: 0, left: 0, happySum: 0, happyN: 0, kitchenLoad: 0, serviceLoad: 0 };
 }
 function newGame() {
   return {
@@ -192,13 +211,15 @@ function arrivalChance(b, game) {
 }
 
 function makeGroup(game) {
-  const total = GUEST_TYPES.reduce((s, t) => s + t.w, 0);
-  let r = rnd() * total, type = GUEST_TYPES[0];
-  for (const t of GUEST_TYPES) { if ((r -= t.w) < 0) { type = t; break; } }
+  const types = GUEST_TYPES.filter(t => game.day >= (t.fromDay || 0));
+  const total = types.reduce((s, t) => s + t.w, 0);
+  let r = rnd() * total, type = types[0];
+  for (const t of types) { if ((r -= t.w) < 0) { type = t; break; } }
   const size = rint(type.size[0], type.size[1]);
   let people;
   if (type.id === 'familie') people = [pick(ADULTS), pick(ADULTS)].concat(Array.from({ length: size - 2 }, () => pick(['👧', '👦', '👶'])));
   else if (type.id === 'senioren') people = ['👴', '👵'];
+  else if (type.id === 'feier') people = ['🥳'].concat(Array.from({ length: size - 1 }, () => pick(ADULTS.concat(['👧', '👦']))));
   else if (type.id === 'business') people = Array.from({ length: size }, () => pick(['🧑‍💼', '👩‍💼', '👨‍💼']));
   else people = Array.from({ length: size }, () => pick(ADULTS));
   return {
@@ -215,10 +236,10 @@ function makeGroup(game) {
 }
 
 function freeTable(b, g, game) {
-  const free = b.tables.filter(t => !t.g && (t.area === 'in' || game.weather !== 'rain'));
-  if (!free.length) return null;
+  const free = b.tables.filter(t => !t.g && (t.area !== 'out' || game.weather !== 'rain'));
+  if (g.size > 4) return free.find(t => t.area === 'big') || null; // große Gruppen nur an die Festtafel
   const pref = g.wantsOut ? 'out' : 'in';
-  return free.find(t => t.area === pref) || free[0];
+  return free.find(t => t.area === pref) || free.find(t => t.area !== 'big') || free[0] || null;
 }
 
 function seat(g, t, b) {
@@ -229,9 +250,13 @@ function seat(g, t, b) {
 
 function arrive(b, game) {
   const g = makeGroup(game);
+  if (g.size > 4 && !count(b, 'big')) {
+    b.today.noBig++;
+    return record(b, g, 0, [{ key: 'big', icon: '🎂', text: 'Festtafel für große Gruppen', ok: false }], 'Kein Platz für unsere Feier! 🎂', 0, false);
+  }
   const t = b.queue.length ? null : freeTable(b, g, game);
   if (t) seat(g, t, b);
-  else if (b.queue.length < 2) b.queue.push(g);
+  else if (b.queue.length < maxQueue(b)) b.queue.push(g);
   else b.today.missed += g.size;
 }
 
@@ -299,7 +324,11 @@ function leaveAngry(g, b, text, counts = true) {
 
 function takeJob(b, role, game) {
   const service = () => {
-    while (b.service.length) { const j = b.service.shift(); if (!j.g.gone) return { ...j, left: SERVICE_TIME[j.kind] }; }
+    while (b.service.length) {
+      const j = b.service.shift();
+      const fast = b.up.kasse && (j.kind === 'order' || j.kind === 'pay');
+      if (!j.g.gone) return { ...j, left: Math.ceil(SERVICE_TIME[j.kind] * (fast ? 0.5 : 1)) };
+    }
     return null;
   };
   const kitchen = () => {
@@ -307,7 +336,7 @@ function takeJob(b, role, game) {
       const j = b.kitchen.shift();
       if (j.g.gone) continue;
       const cost = j.item.price * 0.3; game.money -= cost; b.today.ingredients += cost;
-      return { ...j, left: j.item.time };
+      return { ...j, left: Math.ceil(j.item.time * (b.up.kueche ? 0.75 : 1)) };
     }
     return null;
   };
@@ -385,7 +414,8 @@ function spend(game, cost) {
 }
 const ACTIONS = {
   buyTable(game, b, area) {
-    if (area === 'in' ? count(b, 'in') >= MAX_IN : (!b.terrace || count(b, 'out') >= MAX_OUT)) return;
+    const full = { in: () => count(b, 'in') >= maxIn(b), out: () => !b.terrace || count(b, 'out') >= maxOut(b), big: () => count(b, 'big') >= MAX_BIG }[area];
+    if (!full || full()) return;
     if (spend(game, tableCost(b, area))) b.tables.push({ area, g: null });
   },
   buyTerrace(game, b) { if (!b.terrace && spend(game, TERRACE_COST)) { b.terrace = true; b.tables.push({ area: 'out', g: null }); } },
@@ -400,6 +430,10 @@ const ACTIONS = {
     const i = b.staff.findIndex(w => w.role === role && !w.job);
     const j = i >= 0 ? i : b.staff.findIndex(w => w.role === role);
     if (j >= 0) { const [w] = b.staff.splice(j, 1); if (w.job) (w.job.kind === 'cook' ? b.kitchen : b.service).unshift(w.job); }
+  },
+  buyUpgrade(game, b, id) {
+    const u = UPGRADES[id];
+    if (u && !b.up[id] && (!u.needs || u.needs(b)) && spend(game, u.cost)) b.up[id] = true;
   },
   buyDecor(game, b, id) { if (!b.decor[id] && spend(game, DECOR[id].cost)) b.decor[id] = true; },
   toggleAd(game, b, id) { if (b.ads[id]) delete b.ads[id]; else b.ads[id] = true; },
@@ -416,7 +450,7 @@ function serialize(game) {
     recipes: game.recipes, equip: game.equip, prices: game.prices, special: game.special,
     branches: game.branches.map(b => ({
       site: b.site, terrace: b.terrace, tables: b.tables.map(t => ({ area: t.area })),
-      staff: b.staff.map(w => ({ role: w.role })), decor: b.decor, ads: b.ads, rep: b.rep,
+      staff: b.staff.map(w => ({ role: w.role })), decor: b.decor, ads: b.ads, up: b.up, rep: b.rep,
       missingCuisine: b.missingCuisine, missingDrink: b.missingDrink,
     })),
   });
@@ -460,7 +494,7 @@ if (typeof document !== 'undefined') {
       </div>`;
     $('branches').innerHTML = G.branches.length < 2 ? '' : G.branches.map((b, i) => {
       const d = b.today, avg = d.happyN ? d.happySum / d.happyN : null;
-      return `<button data-a="view|${i}" class="${i === view ? 'on' : ''}">${SITES[b.site].emoji} ${SITES[b.site].name} ${avg === null ? '' : moodEmoji(avg)}</button>`;
+      return `<button data-a="view|${i}" class="${i === view ? 'on' : ''}">${SITES[b.site].emoji} ${SITES[b.site].name} ${avg === null ? '😶' : moodEmoji(avg)}</button>`;
     }).join('');
   }
 
@@ -476,15 +510,18 @@ if (typeof document !== 'undefined') {
     const p = Math.min(100, g.wait / g.patience * 100);
     return `<div class="bar" title="Geduld"><i style="width:${p}%;background:${barColor(p)}"></i></div>`;
   }
+  // Jeder Tisch hat immer dieselben vier Zeilen (Leute, Platte, Text, Geduld) → nichts springt.
+  const NOBAR = '<div class="bar off"><i></i></div>';
   function tableHTML(t) {
-    if (t.area === 'out' && G.weather === 'rain') return `<div class="table closed"><div class="top">🌧️</div><small>zu (Regen)</small></div>`;
+    const big = t.area === 'big' ? ' big' : '';
+    if (t.area === 'out' && G.weather === 'rain') return `<div class="table closed"><div class="people"></div><div class="top">🌧️</div><small>zu (Regen)</small>${NOBAR}</div>`;
     const g = t.g;
-    if (!g) return `<div class="table empty"><div class="top">🪑</div><small>frei</small></div>`;
+    if (!g) return `<div class="table empty${big}"><div class="people"></div><div class="top">${big ? '🎂 🪑🪑' : '🪑'}</div><small>${big ? 'Festtafel frei' : 'frei'}</small>${NOBAR}</div>`;
     const status = { waitOrder: '🙋 will bestellen', waitFood: '⏳ wartet aufs Essen', eating: '😋 isst', waitPay: '💶 will zahlen' }[g.state];
-    const top = g.state === 'eating' || g.state === 'waitPay' ? g.order.map(o => o.emoji).join('') : groupWish(g);
-    return `<div class="table busy ${g.state}" title="${g.label}: ${wishTitle(g)}">
+    const top = g.state === 'eating' || g.state === 'waitPay' ? g.order.filter(o => o.kind === 'food').map(o => o.emoji).join('') : groupWish(g);
+    return `<div class="table busy${big} ${g.state}" title="${g.label}: ${wishTitle(g)}">
       <div class="people">${g.people.join('')}</div><div class="top">${top}</div>
-      <small>${status}</small>${g.state === 'eating' ? '' : patienceBar(g)}</div>`;
+      <small>${status}</small>${g.state === 'eating' ? NOBAR : patienceBar(g)}</div>`;
   }
   function workerHTML(w) {
     const s = STAFF[w.role];
@@ -493,15 +530,16 @@ if (typeof document !== 'undefined') {
   }
   function renderFloor() {
     const b = G.branches[view];
-    const tin = b.tables.filter(t => t.area === 'in'), tout = b.tables.filter(t => t.area === 'out');
+    const tin = b.tables.filter(t => t.area !== 'out').sort((x, y) => (y.area === 'big') - (x.area === 'big')), tout = b.tables.filter(t => t.area === 'out');
     const decor = Object.keys(b.decor).map(k => DECOR[k].emoji).join(' ');
+    const tipText = advice(b);
     $('floor').innerHTML = `
-      <div class="tip"><span class="big">👨‍🍳</span><p><b>Adrian sagt:</b> ${advice(b)}</p></div>
-      <div class="area door"><h3>🚪 Eingang ${b.queue.length ? '' : '<small>– niemand wartet</small>'}</h3>
+      <div class="tip"><span class="big">👨‍🍳</span><p title="${esc(tipText)}"><b>Adrian sagt:</b> ${tipText}</p></div>
+      <div class="area door"><h3>🚪 Eingang <small>– ${b.queue.length} von ${maxQueue(b)} Gruppen warten</small></h3>
         <div class="queue">${b.queue.map(g => `<div class="qg" title="${wishTitle(g)}"><span>${g.people.join('')}</span>${patienceBar(g)}</div>`).join('')}</div></div>
       <div class="area inside"><h3>🏠 Drinnen ${decor ? `<span class="decor">${decor}</span>` : ''}</h3><div class="tables">${tin.map(tableHTML).join('')}</div></div>
       ${b.terrace ? `<div class="area terrace"><h3>🌳 Terrasse</h3><div class="tables">${tout.map(tableHTML).join('')}</div></div>` : ''}
-      <div class="area team"><h3>👥 Team ${b.kitchen.length ? `<small>· 🍳 ${b.kitchen.length} Gerichte warten auf die Küche</small>` : ''}</h3>
+      <div class="area team"><h3>👥 Team <small>· 🍳 ${b.kitchen.length} Gerichte warten auf die Küche</small></h3>
         <div class="workers">${b.staff.map(workerHTML).join('')}</div></div>`;
   }
 
@@ -529,6 +567,9 @@ if (typeof document !== 'undefined') {
   // ----- Tipps von Adrian -----
   function advice(b) {
     if (G.money < 0) return 'Oje, wir haben Schulden! 😟 Schalte teure Werbung aus oder hab weniger Personal, bis wieder Geld da ist.';
+    if (b.today.noBig >= 2 && !count(b, 'big')) return 'Große Geburtstagsfeiern 🥳 finden keinen Platz! Kauf eine Festtafel (bei Einrichtung). 🎂';
+    if (b.today.missed >= 4 && count(b, 'in') >= maxIn(b) && !b.up.anbau2) return 'Alle Tische voll und trotzdem gehen Gäste weiter! Bau an (bei Einrichtung → Ausbau). 🏗️';
+    if (b.today.missed >= 4 && !b.up.bank) return `${b.today.missed} Gäste sind weitergegangen. Kauf mehr Tische 🪑 oder eine Wartebank 🛋️!`;
     if (b.today.missed >= 4) return `${b.today.missed} Gäste sind weitergegangen, weil kein Tisch frei war. Kauf mehr Tische! 🪑`;
     const fb = b.feed.slice(0, 20);
     if (fb.length < 3) return 'Schau dir an, was sich die Gäste wünschen (💭 über dem Tisch). Erfülle möglichst viele Wünsche!';
@@ -554,6 +595,7 @@ if (typeof document !== 'undefined') {
       case 'amb': return 'Die Gäste wünschen sich ein schöneres Restaurant. Kauf Dekoration! 🌸';
       case 'out': return b.terrace ? 'Bei Sonne wollen viele draußen sitzen. Kauf mehr Terrassentische! ☀️' : 'Bei Sonne wollen viele draußen sitzen. Bau eine Terrasse! ☀️';
       case 'table': return 'Gäste warten am Eingang, weil kein Tisch frei ist. Kauf mehr Tische! 🪑';
+      case 'big': return 'Große Gruppen brauchen eine Festtafel 🎂 (bei Einrichtung).';
       case 'kids': return 'Familien wünschen sich eine Spielecke für die Kinder. 🧸 (bei Deko)';
     }
   }
@@ -569,10 +611,17 @@ if (typeof document !== 'undefined') {
   function shopEinrichtung(b) {
     const nIn = count(b, 'in'), nOut = count(b, 'out');
     let h = `<h3>🪑 Tische</h3><p class="hint">An jedem Tisch hat eine Gruppe (bis 4 Personen) Platz. Mehr Tische = mehr Gäste, aber etwas mehr Miete.</p>`;
-    h += row('🪑', `Tisch drinnen (${nIn}/${MAX_IN})`, '+5 € Miete pro Tag', nIn < MAX_IN ? buy('buyTable|in', tableCost(b, 'in')) : done('voll'));
+    const nBig = count(b, 'big');
+    h += row('🪑', `Tisch drinnen (${nIn}/${maxIn(b)})`, '+5 € Miete pro Tag', nIn < maxIn(b) ? buy('buyTable|in', tableCost(b, 'in')) : done(b.up.anbau2 ? 'voll' : 'voll – bau an!'));
     h += b.terrace
-      ? row('⛱️', `Terrassentisch (${nOut}/${MAX_OUT})`, 'Bei Regen geschlossen · +3 € Miete', nOut < MAX_OUT ? buy('buyTable|out', tableCost(b, 'out')) : done('voll'))
+      ? row('⛱️', `Terrassentisch (${nOut}/${maxOut(b)})`, 'Bei Regen geschlossen · +3 € Miete', nOut < maxOut(b) ? buy('buyTable|out', tableCost(b, 'out')) : done('voll'))
       : row('🌳', 'Terrasse bauen', 'Gäste sitzen gern draußen in der Sonne · +10 € Miete', buy('buyTerrace', TERRACE_COST, 'Bauen'));
+    h += row('🎂', `Festtafel (${nBig}/${MAX_BIG})`, 'Für Geburtstagsfeiern mit 5–8 Gästen · +8 € Miete', nBig < MAX_BIG ? buy('buyTable|big', tableCost(b, 'big')) : done('voll'));
+    h += `<h3>🏗️ Ausbau</h3><p class="hint">Gilt nur für diese Filiale.</p>`;
+    for (const [id, u] of Object.entries(UPGRADES)) {
+      const right = b.up[id] ? done() : u.needs && !u.needs(b) ? locked('🔒 ' + u.needText) : buy('buyUpgrade|' + id, u.cost, 'Bauen');
+      h += row(u.emoji, u.name, u.text, right);
+    }
     h += `<h3>🔧 Küchengeräte</h3><p class="hint">Neue Geräte brauchst du für neue Rezepte. Sie kommen in alle Filialen.</p>`;
     for (const [id, e] of Object.entries(EQUIP)) {
       const dishes = ITEMS.filter(i => i.req === id).map(i => i.emoji).join('');

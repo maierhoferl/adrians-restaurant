@@ -13,6 +13,19 @@ const g1 = R.deserialize(R.serialize(g0));
 assert.strictEqual(g1.branches[0].tables.length, 2);
 assert.ok(Math.abs(g1.money - (999 - 120)) < 1e-9);
 
+// Ausbau + Festtafel: bleiben nach Speichern, Anbau erlaubt mehr Tische
+const g2 = R.newGame(); g2.money = 1e6; const b2 = g2.branches[0];
+for (let i = 0; i < 20; i++) R.ACTIONS.buyTable(g2, b2, 'in');
+assert.strictEqual(b2.tables.length, 8);
+R.ACTIONS.buyUpgrade(g2, b2, 'anbau2'); assert.ok(!b2.up.anbau2); // braucht erst anbau1
+R.ACTIONS.buyUpgrade(g2, b2, 'anbau1'); R.ACTIONS.buyUpgrade(g2, b2, 'anbau2');
+for (let i = 0; i < 20; i++) R.ACTIONS.buyTable(g2, b2, 'in');
+for (let i = 0; i < 5; i++) R.ACTIONS.buyTable(g2, b2, 'big');
+const b3 = R.deserialize(R.serialize(g2)).branches[0];
+assert.strictEqual(b3.tables.filter(t => t.area === 'in').length, 16);
+assert.strictEqual(b3.tables.filter(t => t.area === 'big').length, 2);
+assert.ok(b3.up.anbau1 && b3.up.anbau2);
+
 // Bot spielt: kauft der Reihe nach, was er sich leisten kann
 const game = R.newGame();
 const A = R.ACTIONS, b = () => game.branches[0];
