@@ -100,8 +100,8 @@ const ADS = {
 
 const STAFF = {
   chef: { name: 'Adrian (Chef)', emoji: '👨‍🍳', wage: 0 },
-  koch: { name: 'Koch', emoji: '🧑‍🍳', wage: 45, max: 4 },
-  kellner: { name: 'Kellner', emoji: '🤵', wage: 35, max: 4 },
+  koch: { name: 'Koch', emoji: '🧑‍🍳', wage: 45 },
+  kellner: { name: 'Kellner', emoji: '🤵', wage: 35 },
 };
 const SERVICE_TIME = { order: 3, drinks: 2, serve: 2, pay: 2 };
 const SERVICE_LABEL = { order: '📝 nimmt Bestellung auf', drinks: '🥤 bringt Getränke', serve: '🍽️ serviert', pay: '💶 kassiert' };
@@ -518,7 +518,7 @@ const ACTIONS = {
     else if (game.recipes[id] && menu(game, ITEM[id].kind).length > 1) { game.off[id] = true; if (game.special === id) game.special = null; }
   },
   hire(game, b, role) {
-    if (b.staff.filter(w => w.role === role).length < STAFF[role].max && spend(game, STAFF[role].wage)) b.staff.push({ role, job: null });
+    if (spend(game, STAFF[role].wage)) b.staff.push({ role, job: null });
   },
   fire(game, b, role) {
     const i = b.staff.findIndex(w => w.role === role && !w.job);
@@ -760,8 +760,8 @@ if (typeof document !== 'undefined') {
     let h = `<p class="hint">Köche kochen 🍳, Kellner bedienen 🍽️. Adrian kann beides, aber nur eins nach dem anderen. Lohn wird jeden Abend bezahlt.</p>`;
     for (const role of ['koch', 'kellner']) {
       const s = STAFF[role], n = b.staff.filter(w => w.role === role).length;
-      h += row(s.emoji, `${s.name} (${n}/${s.max})`, `Lohn ${fmt(s.wage)} pro Tag`,
-        `<div class="lvs">${n ? `<button class="lv" data-a="fire|${role}">Entlassen</button>` : ''}${n < s.max ? buy('hire|' + role, s.wage, 'Einstellen') : done('voll')}</div>`);
+      h += row(s.emoji, `${s.name} (${n})`, `Lohn ${fmt(s.wage)} pro Tag`,
+        `<div class="lvs">${n ? `<button class="lv" data-a="fire|${role}">Entlassen</button>` : ''}${buy('hire|' + role, s.wage, 'Einstellen')}</div>`);
     }
     const c = dailyCosts(b);
     h += `<h3>💸 Kosten pro Tag (diese Filiale)</h3>
