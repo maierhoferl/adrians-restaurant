@@ -586,6 +586,7 @@ if (typeof document !== 'undefined') {
       ${G.trends.map(t => `<div class="pill" title="${esc(trendTitle(t))}">${t.emoji} ${t.name}</div>`).join('')}
       <div class="speed">
         ${[[0, '⏸'], [1, '▶'], [2, '⏩'], [4, '⏭']].map(([s, l]) => `<button data-a="speed|${s}" class="${G.speed === s ? 'on' : ''}" title="${s ? s + '× Tempo' : 'Pause'}">${l}</button>`).join('')}
+        <button data-a="music" class="${MUSIC.on ? 'on' : ''}" title="Musik an/aus">${MUSIC.on ? '🎵' : '🔇'}</button>
       </div>`;
     $('branches').innerHTML = G.branches.length < 2 ? '' : G.branches.map((b, i) => {
       const d = b.today, avg = d.happyN ? d.happySum / d.happyN : null;
@@ -1031,6 +1032,7 @@ if (typeof document !== 'undefined') {
     else if (act === 'tab') tab = args[0];
     else if (act === 'nextDay') { G.summary = null; closeModal(); }
     else if (act === 'close') closeModal();
+    else if (act === 'music') MUSIC.toggle();
     else if (act === 'logout') return logout();
     else if (act === 'reset') { if (confirm('Wirklich ganz von vorne anfangen? Alles geht verloren!')) { G = newGame(); view = 0; save(); cloudPush(); showWelcome(); } }
     else if (ACTIONS[act]) { ACTIONS[act](G, b, ...args); save(); if (act === 'buyBranch') view = G.branches.length - 1; }
