@@ -373,3 +373,6 @@ aside { position: sticky; top: 70px; max-height: calc(100vh - 86px); display: fl
 #street .truckIn { animation: s-truck 45s ease-out 1 forwards; }
 @keyframes s-truck { 0% { transform: translateX(260px); } 12%, 100% { transform: translateX(0); } }
 @media (prefers-reduced-motion: reduce) { .mk-c, .mk-flies, .mk-q span.pay, .mk-stamp { animation: none !important; } }
+
+.mk-map { display: block; width: 100%; height: auto; margin-bottom: 10px; }
+.mk-mapbox { background: #eef7e6; }

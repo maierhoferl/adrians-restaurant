@@ -95,6 +95,10 @@
   const STORE_COST = site => Math.round(SITES[site].cost * 0.6);
   // Was die Leute an jedem Standort besonders gern kaufen
   const SITE_LIKES = { 0: [], 1: ['getraenke', 'suess'], 2: ['brot', 'welt'], 3: ['tk', 'getraenke'], 4: ['kaese', 'milch'], 5: ['suess', 'getraenke'], 6: ['welt', 'haushalt'] };
+  // Logistik: Lager beim Hauptplatz, LKWs fahren zu den Läden. Fahrzeit in Minuten.
+  const LAGER_COST = 8000, TRUCK_COST = 3000, LAGER_DISCOUNT = 0.85, SHIP_SIZES = [10, 20, 40];
+  const tripTime = (shop, to) => 30 + 20 * shop.stores[to].site;
+  const freeTrucks = shop => shop.trucks - shop.trips.length;
   const KIDS = new Set(['🧒', '👧', '👦']);
   const PEOPLE = ['👩', '👨', '🧓', '👵', '👴', '🧒', '👧', '👦', '🧑', '👩‍🦱', '👨‍🦰', '👱‍♀️'];
 
@@ -149,6 +153,9 @@
       return st;
     });
     if (!shop.stores.length) shop.stores = [newStore(0)];
+    if (shop.lager) shop.lager = { stock: clean(shop.lager.stock), orders: (shop.lager.orders || []).filter(o => keep(o.sku)) };
+    shop.trips = (shop.trips || []).filter(t => keep(t.sku) && shop.stores[t.to]);
+    shop.routes = (shop.routes || []).filter(r => keep(r.sku) && shop.stores[r.to]);
     return shop;
   }
   const S = game => game.sections.shop;
@@ -249,6 +256,30 @@
     }
   }
 
+  // ---------- Logistik ----------
+  function ship(shop, to, sku, n) {
+    const have = shop.lager?.stock[sku] || 0;
+    n = Math.min(n, have);
+    if (!shop.stores[to] || n <= 0 || freeTrucks(shop) <= 0) return false;
+    shop.lager.stock[sku] -= n;
+    if (!shop.lager.stock[sku]) delete shop.lager.stock[sku];
+    const t = tripTime(shop, to);
+    shop.trips.push({ to, sku, n, left: t, total: t });
+    return true;
+  }
+  function stepTrucks(shop, game) {
+    for (const tr of [...shop.trips]) if (--tr.left <= 0) {
+      const st = shop.stores[tr.to];
+      st.stock[tr.sku] = (st.stock[tr.sku] || 0) + tr.n;
+      shop.trips = shop.trips.filter(x => x !== tr);
+      SHOP.onFx?.('arrive', tr.to);
+    }
+    if (game.t % 60 === 0) for (const r of shop.routes) { // Daueraufträge einmal pro Stunde
+      const st = shop.stores[r.to], inTruck = shop.trips.filter(x => x.to === r.to && x.sku === r.sku).reduce((a, x) => a + x.n, 0);
+      if (st && (st.stock[r.sku] || 0) + onShelves(st, r.sku) + inTruck < r.min) ship(shop, r.to, r.sku, 20);
+    }
+  }
+
   // ---------- Tagesende ----------
   function endDay(game) {
     const shop = S(game);
@@ -276,6 +307,9 @@
       resetStoreDay(st);
       st.today.delivered = delivered;
     }
+    wages += shop.trucks * SHOP_STAFF.fahrer.wage;
+    if (shop.lager) { for (const o of shop.lager.orders) shop.lager.stock[o.sku] = (shop.lager.stock[o.sku] || 0) + o.n; shop.lager.orders = []; }
+    buy += shop.lagerBuy || 0; shop.lagerBuy = 0;
     while (shop.boxes < shop.autoBoxes && packBox(shop));
     const boxRevenue = shop.boxRevenue || 0; shop.boxRevenue = 0;
     revenue += boxRevenue;
@@ -322,9 +356,15 @@
   }
   const spend = (shop, cost) => { if (shop.money < cost) return false; shop.money -= cost; return true; };
   const ACTIONS = {
-    order(game, view, sku, n) {
+    order(game, view, sku, n, where) {
       const shop = S(game), st = shop.stores[view];
       if (!st || !owned(shop, sku)) return;
+      if (where === 'lager') {
+        if (!shop.lager || !(+n > 0)) return;
+        const cost = Math.round(skuInfo(sku).buy * LAGER_DISCOUNT * +n * 100) / 100;
+        if (spend(shop, cost)) { shop.lager.orders.push({ sku, n: +n }); shop.lagerBuy = (shop.lagerBuy || 0) + cost; }
+        return;
+      }
       const want = n === 'fill' ? 2 * SHELF_CAP - (st.stock[sku] || 0) - onShelves(st, sku) - onOrder(st, sku) : +n;
       if (!(want > 0)) return;
       const cost = Math.round(skuInfo(sku).buy * want * 100) / 100;
@@ -375,6 +415,15 @@
       if (site !== shop.stores.length || !SITES[site] || !spend(shop, STORE_COST(site))) return;
       shop.stores.push(newStore(site));
     },
+    buyLager(game) { const shop = S(game); if (!shop.lager && shop.stores.length >= 2 && spend(shop, LAGER_COST)) shop.lager = { stock: {}, orders: [] }; },
+    buyTruck(game) { const shop = S(game); if (shop.lager && spend(shop, TRUCK_COST)) shop.trucks++; },
+    ship(game, view, to, sku, n) { const shop = S(game); if (owned(shop, sku) && SHIP_SIZES.includes(+n)) ship(shop, +to, sku, +n); },
+    setRoute(game, view, to, sku, min) {
+      const shop = S(game);
+      if (!shop.lager || !shop.stores[+to] || !owned(shop, sku)) return;
+      shop.routes = shop.routes.filter(r => !(r.to === +to && r.sku === sku));
+      if (+min > 0) shop.routes.push({ to: +to, sku, min: +min });
+    },
     packBoxes(game, view, n) { const shop = S(game); for (let i = 0; i < +n && packBox(shop); i++); },
     setAutoBoxes(game, view, n) { if ([0, 3, 5, 10].includes(+n)) S(game).autoBoxes = +n; },
     price(game, view, sku, lv) { if (owned(S(game), sku) && LEVELS[+lv]) S(game).prices[sku] = +lv; },
@@ -384,7 +433,11 @@
     id: 'shop', name: 'Laden', emoji: '🛒',
     create: () => newShop(),
     load: saved => load(saved || {}),
-    step(game) { SHOP_GAME = game; const shop = S(game); for (const st of shop.stores) stepStore(shop, st, game); },
+    step(game) {
+      SHOP_GAME = game; const shop = S(game);
+      for (const st of shop.stores) stepStore(shop, st, game);
+      stepTrucks(shop, game);
+    },
     busy: game => S(game).stores.some(st => st.customers.length > 0),
     endDay,
     supply,
@@ -392,7 +445,7 @@
   };
   SECTIONS.shop = SHOP;
 
-  const API = { STORE_COST, SITE_LIKES, BOX_VALUE, BOX_UNITS, EXTRAS, SHOP, newShop, newStore, skuInfo, skusOf, skusOfGood, GOODS, GOOD, CATS, VARIANTS, SHOP_LEVELS, SHOP_STAFF, SHELF_CAP, spoiled, sellPrice, onShelves, onOrder, wishLabel };
+  const API = { LAGER_COST, TRUCK_COST, tripTime, STORE_COST, SITE_LIKES, BOX_VALUE, BOX_UNITS, EXTRAS, SHOP, newShop, newStore, skuInfo, skusOf, skusOfGood, GOODS, GOOD, CATS, VARIANTS, SHOP_LEVELS, SHOP_STAFF, SHELF_CAP, spoiled, sellPrice, onShelves, onOrder, wishLabel };
   if (typeof module !== 'undefined') module.exports = API;
 
   // =====================================================================
@@ -493,6 +546,7 @@
       <div class="area mk-room lv${st.level}"><h3>${lv.emoji} ${lv.name} <small>· ${st.shelves.length} von ${lv.slots} Regalen</small></h3>
         <div class="mk-shelves">${st.shelves.map(shelf).join('')}${free}</div>
         <div class="mk-aisle">${shopping || '<em>Gerade keine Kunden im Laden …</em>'}</div></div>
+      ${shop.lager ? `<div class="area mk-mapbox"><h3>🗺️ Lieferkarte <small>· ${shop.trips.length ? `${shop.trips.length} 🚚 unterwegs` : 'alle LKWs im Lager'}</small></h3>${lagerMap(shop, game)}</div>` : ''}
       <div class="area mk-checkout"><h3>🧾 Kasse <small>· ${kass ? `${kass} Kassierer` : 'du kassierst selbst (langsam)'}</small></h3>${lanes}</div>`;
   }
   function feed(game, view, H) {
@@ -607,14 +661,55 @@
     });
     return h;
   }
-  const TABS = { waren: ['📦 Waren', tabWaren], einkauf: ['🚚 Einkauf', tabEinkauf], ausbau: ['🏗️ Ausbau', tabAusbau], team: ['👥 Team', tabTeam], laeden: ['🏙️ Läden', tabLaeden], kunde: ['🍽️ Großkunde', tabKunde] };
+  // Übersichtskarte: Standorte, Lager, Straßen, fahrende LKWs
+  const MAP_POS = [[300, 130], [170, 80], [430, 70], [505, 185], [80, 45], [90, 200], [540, 45]], LAGER_POS = [300, 215];
+  function lagerMap(shop, game) {
+    const k = sceneKit(game);
+    let s = `<rect width="600" height="250" rx="14" fill="#cfe9b8"/><path d="M0 170 Q150 140 300 180 T600 160 V250 H0Z" fill="#b5dc98"/>
+      <ellipse cx="520" cy="215" rx="90" ry="28" fill="#74c0fc"/>`;
+    shop.stores.forEach((st, i) => { const [x, y] = MAP_POS[st.site]; s += `<line x1="${LAGER_POS[0]}" y1="${LAGER_POS[1]}" x2="${x}" y2="${y}" stroke="#868e96" stroke-width="8" stroke-linecap="round"/><line x1="${LAGER_POS[0]}" y1="${LAGER_POS[1]}" x2="${x}" y2="${y}" stroke="#fff" stroke-width="1.5" stroke-dasharray="8 8"/>`; });
+    SITES.forEach((site, i) => {
+      const [x, y] = MAP_POS[i], mine = shop.stores.find(st => st.site === i);
+      s += `<g opacity="${mine ? 1 : 0.35}"><circle cx="${x}" cy="${y}" r="20" fill="${mine ? '#fff' : '#e9ecef'}" stroke="${mine ? '#2f9e44' : '#adb5bd'}" stroke-width="3"/>
+        ${k.T(x, y + 7, 20, site.emoji, 'text-anchor="middle"')}${k.T(x, y + 34, 11, site.name, 'text-anchor="middle" font-weight="700" fill="#343a40"')}</g>`;
+    });
+    if (shop.lager) s += `<g>${k.R(LAGER_POS[0] - 26, LAGER_POS[1] - 20, 52, 30, '#8d5a2b', 'rx="4"')}<polygon points="${LAGER_POS[0] - 30},${LAGER_POS[1] - 18} ${LAGER_POS[0]},${LAGER_POS[1] - 34} ${LAGER_POS[0] + 30},${LAGER_POS[1] - 18}" fill="#a3402c"/>
+      ${k.T(LAGER_POS[0], LAGER_POS[1] + 4, 16, '🏭', 'text-anchor="middle"')}${k.T(LAGER_POS[0], LAGER_POS[1] + 24, 11, 'LAGER', 'text-anchor="middle" font-weight="700" fill="#343a40"')}</g>`;
+    for (const tr of shop.trips) {
+      const p = 1 - tr.left / tr.total, [x, y] = MAP_POS[shop.stores[tr.to].site];
+      const tx = LAGER_POS[0] + (x - LAGER_POS[0]) * p, ty = LAGER_POS[1] + (y - LAGER_POS[1]) * p;
+      s += `<g class="mk-truck">${k.T(tx, ty + 6, 22, '🚚', `text-anchor="middle"${x > LAGER_POS[0] ? ' transform="scale(-1 1)" style="transform-box:fill-box;transform-origin:center"' : ''}`)}${k.T(tx, ty - 12, 11, skuInfo(tr.sku).emoji + tr.n, 'text-anchor="middle"')}</g>`;
+    }
+    return `<svg class="mk-map" viewBox="0 0 600 250" role="img" aria-label="Karte mit Läden, Lager und LKWs">${s}</svg>`;
+  }
+  function tabLager(shop, st, view, H) {
+    let h = '';
+    if (!shop.lager) return h + `<p class="hint">🏭 Mit einem <b>Lager</b> kaufst du beim Großhändler 15 % billiger ein. 🚚 LKWs bringen die Ware dann zu deinen Läden.</p>`
+      + H.row('🏭', 'Lager bauen', 'Großes Lager beim Hauptplatz', H.buy('buyLager', LAGER_COST, 'Bauen'));
+    const free = freeTrucks(shop);
+    h += H.row('🚚', `LKWs (${shop.trucks})`, `${free} frei · Fahrer-Lohn ${H.fmt(SHOP_STAFF.fahrer.wage)} pro LKW und Tag`, H.buy('buyTruck', TRUCK_COST, 'Kaufen'));
+    h += `<h3>🏭 Lager-Vorrat</h3><p class="hint">Einkauf ins Lager kommt morgen früh – 15 % billiger als direkt in den Laden.</p>`;
+    for (const [c, cat] of Object.entries(CATS)) if (shop.cats[c]) for (const sku of GOODS.filter(g => g.cat === c).flatMap(skusOfGood)) {
+      const i = skuInfo(sku), have = shop.lager.stock[sku] || 0, coming = shop.lager.orders.filter(o => o.sku === sku).reduce((a, o) => a + o.n, 0);
+      if (!have && !coming && !['normal'].includes(i.variant)) continue; // ponytail: Varianten erst zeigen, wenn sie im Lager sind – sonst endlose Liste
+      const ord = n => `<button class="lv" data-a="order|${sku}|${n}|lager" data-cost="${(i.buy * LAGER_DISCOUNT * n).toFixed(2)}">+${n}</button>`;
+      const shipBtn = n => `<button class="lv" data-a="ship|${view}|${sku}|${n}" ${!free || have < 1 ? 'disabled' : ''}>🚚 ${n}</button>`;
+      const route = shop.routes.find(r => r.to === view && r.sku === sku);
+      h += H.row(i.emoji, H.esc(i.name), `Lager ${have}${coming ? ` · 🚚 ${coming} kommen morgen` : ''} · ${SITES[st.site].name}: ${(st.stock[sku] || 0) + onShelves(st, sku)}${route ? ` · 🔁 hält ${route.min}` : ''}`,
+        `<div class="lvs">${ord(20)}${ord(40)}${view ? shipBtn(10) + shipBtn(20) : ''}${view ? `<button class="lv ${route ? 'on mid' : ''}" data-a="setRoute|${view}|${sku}|${route ? 0 : 30}" title="Dauerauftrag: immer 30 Stück im Laden halten">🔁</button>` : ''}</div>`);
+    }
+    if (!view) h += '<p class="hint">💡 Wähl oben einen anderen Laden aus, um Ware vom Lager dorthin zu schicken (🚚) oder einen Dauerauftrag (🔁) einzurichten.</p>';
+    if (shop.trips.length) h += `<h3>🛣️ Unterwegs</h3>` + shop.trips.map(t => H.row('🚚', `${skuInfo(t.sku).emoji} ${t.n} × ${H.esc(skuInfo(t.sku).name)}`, `nach ${SITES[shop.stores[t.to].site].name} · Fahrzeit ${t.total} Min. (siehe 🗺️ Karte)`, '')).join('');
+    return h;
+  }
+  const TABS = { waren: ['📦 Waren', tabWaren], einkauf: ['🚚 Einkauf', tabEinkauf], ausbau: ['🏗️ Ausbau', tabAusbau], team: ['👥 Team', tabTeam], laeden: ['🏙️ Läden', tabLaeden], lager: ['🏭 Lager', tabLager, shop => shop.stores.length >= 2], kunde: ['🍽️ Großkunde', tabKunde] };
 
   SHOP.ui = {
     defaultTab: 'waren',
-    tabs: () => Object.fromEntries(Object.entries(TABS).filter(([, t]) => !t[2] || t[2]).map(([k, t]) => [k, t[0]])),
+    tabs: game => Object.fromEntries(Object.entries(TABS).filter(([, t]) => !t[2] || t[2](S(game))).map(([k, t]) => [k, t[0]])),
     places: game => S(game).stores.map(st => ({ label: `${SITES[st.site].emoji} ${SITES[st.site].name} ${avgMood(st) === null ? '😶' : mood(avgMood(st))}` })),
     street, floor, feed,
-    tab: (game, view, key, H) => { const shop = S(game); return TABS[key][1](shop, shop.stores[view], view, H); },
+    tab: (game, view, key, H) => { const shop = S(game); return TABS[key][1](shop, shop.stores[view], view, H, game); },
     intro: `<h2>🛒 Dein eigener Kiosk!</h2>
       <p>Neben dem Restaurant hast du jetzt einen kleinen <b>Kiosk</b> – <b>Adrians Markt</b>. Er hat eine eigene Kasse mit 100 € und ein bisschen Obst und Wasser.</p>
       <ol class="steps"><li>🧍 <b>Kunden kommen</b> und suchen etwas 💭 – z. B. 🍎 Äpfel oder etwas Süßes.</li>

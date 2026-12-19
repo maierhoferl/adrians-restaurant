@@ -164,6 +164,25 @@ sm.money = 10; S.SHOP.actions.buyStore(gm, 0, '2'); assert.strictEqual(sm.stores
 const sl = R.deserialize(R.serialize(gm)).sections.shop; assert.strictEqual(sl.stores.length, 2);
 runDay(gm); assert.ok(sm.stores.every(s => s.customers.length === 0) && sm.stores[1].feed.length > 0);
 
+// Laden: Lager, LKW, Lieferaufträge
+const gt = R.newGame(); gt.sections.shop = S.SHOP.create(gt); const sg = gt.sections.shop; sg.money = 1e6;
+S.SHOP.actions.buyLager(gt, 0); assert.strictEqual(sg.lager, null); // braucht 2 Läden
+S.SHOP.actions.buyStore(gt, 0, '1'); S.SHOP.actions.buyLager(gt, 0); S.SHOP.actions.buyTruck(gt, 0);
+assert.ok(sg.lager && sg.trucks === 1);
+const mBefore = sg.money; S.SHOP.actions.order(gt, 0, 'apfel:normal', '20', 'lager');
+assert.ok(Math.abs(mBefore - sg.money - 20 * 0.5 * 0.85) < 1e-9); // Lager kauft 15 % billiger
+runDay(gt); assert.strictEqual(sg.lager.stock['apfel:normal'], 20);
+S.SHOP.actions.ship(gt, 1, 1, 'apfel:normal', '10'); assert.strictEqual(sg.trips.length, 1); assert.strictEqual(sg.lager.stock['apfel:normal'], 10);
+S.SHOP.actions.ship(gt, 1, 1, 'apfel:normal', '10'); assert.strictEqual(sg.trips.length, 1); // nur 1 LKW
+const st1 = sg.stores[1].stock['apfel:normal'] || 0;
+for (let i = 0; i < 50; i++) R.step(gt);
+assert.strictEqual(sg.trips.length, 0); assert.strictEqual(sg.stores[1].stock['apfel:normal'], st1 + 10);
+assert.strictEqual(R.deserialize(R.serialize(gt)).sections.shop.lager.stock['apfel:normal'], 10);
+// Dauerauftrag: füllt nach, wenn der Laden zu wenig hat
+S.SHOP.actions.setRoute(gt, 0, 1, 'apfel:normal', '30'); sg.stores[1].stock = {};
+while (gt.t % 60) R.step(gt); R.step(gt); assert.strictEqual(sg.trips.length, 1);
+S.SHOP.actions.setRoute(gt, 0, 1, 'apfel:normal', '0'); assert.strictEqual(sg.routes.length, 0);
+
 // Bot spielt: kauft der Reihe nach, was er sich leisten kann
 const game = R.newGame();
 const A = R.ACTIONS, b = () => game.branches[0];
