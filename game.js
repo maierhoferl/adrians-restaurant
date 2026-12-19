@@ -630,14 +630,24 @@ if (typeof document !== 'undefined') {
   function renderFloor() {
     const b = G.branches[view];
     const tin = b.tables.filter(t => t.area !== 'out').sort((x, y) => (y.area === 'big') - (x.area === 'big')), tout = b.tables.filter(t => t.area === 'out');
+    // ponytail: Stockwerk nur für die Anzeige – normale Tische über der Erdgeschoss-Kapazität stehen oben
+    const groundCap = tin.filter(t => t.area === 'big').length + 8 + (b.up.anbau1 ? 4 : 0);
+    const tdown = tin.slice(0, groundCap), tup = tin.slice(groundCap);
+    const outCap = 6 + (b.up.terrasse2 ? 4 : 0), tground = tout.slice(0, outCap), troof = tout.slice(outCap);
+    // ponytail: wird alle 250 ms neu gezeichnet – negativer Delay = Uhrzeit, damit Animationen nicht neu starten
+    const deck = (cls, title, list) => `<div class="area deck ${cls} ${G.weather}" style="--t:-${(performance.now() / 1000).toFixed(2)}s">
+        <div class="sky"><i></i><i></i><i></i></div><h3>${title}</h3>
+        <div class="plane"><div class="tables">${list.map(tableHTML).join('') || '<p class="hint" style="grid-column:1/-1">Noch leer – kauf Terrassentische (bei Einrichtung). ⛱️</p>'}</div></div></div>`;
     const decor = Object.keys(b.decor).map(k => DECOR[k].emoji).join(' ');
     const tipText = advice(b);
     $('floor').innerHTML = `
       <div class="tip"><span class="big">👨‍🍳</span><p title="${esc(tipText)}"><b>Adrian sagt:</b> ${tipText}</p></div>
       <div class="area door"><h3>🚪 Eingang <small>– ${b.queue.length} von ${maxQueue(b)} Gruppen warten</small></h3>
         <div class="queue">${b.queue.map(g => `<div class="qg" title="${wishTitle(g)}"><span>${g.people.join('')}</span>${patienceBar(g)}</div>`).join('')}</div></div>
-      <div class="area inside"><h3>🏠 Drinnen ${decor ? `<span class="decor">${decor}</span>` : ''}</h3><div class="tables">${tin.map(tableHTML).join('')}</div></div>
-      ${b.terrace ? `<div class="area terrace"><h3>🌳 Terrasse</h3><div class="tables">${tout.map(tableHTML).join('')}</div></div>` : ''}
+      <div class="area inside"><h3>🏠 Drinnen ${decor ? `<span class="decor">${decor}</span>` : ''}</h3><div class="tables">${tdown.map(tableHTML).join('')}</div></div>
+      ${b.up.anbau2 ? `<div class="area inside upstairs"><h3>🏢 2. Stock</h3><div class="tables">${tup.map(tableHTML).join('') || '<p class="hint" style="grid-column:1/-1">Noch leer – kauf Tische drinnen (bei Einrichtung). 🪑</p>'}</div></div>` : ''}
+      ${b.up.dach ? deck('roof', '🌇 Dachterrasse', troof) : ''}
+      ${b.terrace ? deck('terrace', '🌳 Terrasse', tground) : ''}
       <div class="area team"><h3>👥 Team <small>· 🍳 ${b.kitchen.length} Gerichte warten auf die Küche${b.up.liefer ? ` · 🛵 ${b.today.deliveries} geliefert` : ''}</small></h3>
         <div class="workers">${b.staff.map(workerHTML).join('')}</div></div>`;
   }
