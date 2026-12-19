@@ -150,10 +150,15 @@
       st.shelves = (st.shelves || []).filter(s => keep(s.sku));
       st.stock = clean(st.stock); st.auto = clean(st.auto);
       st.orders = (st.orders || []).filter(o => keep(o.sku));
+      // Unbekanntes aus neueren/kaputten Spielständen weglassen, sonst stürzt die Anzeige ab
+      st.extras = Object.fromEntries(Object.entries(st.extras || {}).filter(([k]) => EXTRAS[k]));
+      st.staff = (st.staff || []).filter(w => SHOP_STAFF[w.role]);
+      st.level = Math.min(SHOP_LEVELS.length - 1, Math.max(0, Math.floor(+st.level) || 0));
       resetStoreDay(st);
       return st;
     });
     if (!shop.stores.length) shop.stores = [newStore(0)];
+    shop.prices = Object.fromEntries(Object.entries(shop.prices || {}).filter(([k, v]) => keep(k) && LEVELS[v]));
     if (shop.lager) shop.lager = { stock: clean(shop.lager.stock), orders: (shop.lager.orders || []).filter(o => keep(o.sku)) };
     shop.trips = (shop.trips || []).filter(t => keep(t.sku) && shop.stores[t.to]);
     shop.routes = (shop.routes || []).filter(r => keep(r.sku) && shop.stores[r.to]);
@@ -209,7 +214,10 @@
   function activeLanes(st) {
     const k = st.staff.filter(w => w.role === 'kassierer').length, n = Math.max(1, Math.min(level(st).kassen, k));
     while (st.lanes.length < n) st.lanes.push({ q: [], left: 0 });
-    return st.lanes.slice(0, n).map(l => Object.assign(l, { speed: k ? 2 : 3 }));
+    // Kasse zu (Kassierer entlassen)? Die Schlange stellt sich an den offenen Kassen an.
+    for (const l of st.lanes.slice(n)) while (l.q.length) st.lanes[st.lanes.indexOf(l) % n].q.push(l.q.shift());
+    st.lanes.length = n;
+    return st.lanes.map(l => Object.assign(l, { speed: k ? 2 : 3 }));
   }
 
   function happinessOf(st, c, paid) {

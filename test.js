@@ -183,6 +183,22 @@ S.SHOP.actions.setRoute(gt, 0, 1, 'apfel:normal', '30'); sg.stores[1].stock = {}
 while (gt.t % 60) R.step(gt); R.step(gt); assert.strictEqual(sg.trips.length, 1);
 S.SHOP.actions.setRoute(gt, 0, 1, 'apfel:normal', '0'); assert.strictEqual(sg.routes.length, 0);
 
+// Review-Fixes: Kassierer entlassen lässt keine Kunden in einer geschlossenen Kasse stehen
+const gf = R.newGame(); gf.sections.shop = S.SHOP.create(gf); const sf = gf.sections.shop, tf0 = sf.stores[0]; sf.money = 1e4;
+S.SHOP.actions.upgrade(gf, 0); S.SHOP.actions.hire(gf, 0, 'kassierer'); S.SHOP.actions.hire(gf, 0, 'kassierer');
+while (gf.t < R.CLOSE - 5) R.step(gf);
+tf0.lanes[1].q.push(...[1, 2, 3].map(() => { const c = { people: '🧒', wishes: [{ good: 'apfel', ok: true }], state: 'queue', t: 0, patience: 1e9, wait: 0, tol: 1, basket: [{ sku: 'apfel:normal', price: 1 }] }; tf0.customers.push(c); return c; }));
+S.SHOP.actions.fire(gf, 0, 'kassierer');
+let fsteps = 0; while (!gf.summary) { R.step(gf); fsteps++; } assert.ok(fsteps < 40, 'Tag hängt: ' + fsteps);
+// Review-Fixes: kaputter/neuerer Spielstand crasht nicht
+const bad = JSON.parse(R.serialize(gf)); const bs = bad.sections.shop;
+bs.stores[0].extras = { kuehl: true, zukunft: true }; bs.stores[0].staff = [{ role: 'kassierer' }, { role: 'roboter' }]; bs.stores[0].level = 9;
+bs.prices = { 'apfel:normal': 7, 'banane:normal': 0 };
+const gbad = R.deserialize(JSON.stringify(bad)), sbad = gbad.sections.shop.stores[0];
+assert.deepStrictEqual(Object.keys(sbad.extras), ['kuehl']); assert.strictEqual(sbad.staff.length, 1); assert.strictEqual(sbad.level, 3);
+assert.ok(!('apfel:normal' in gbad.sections.shop.prices) && gbad.sections.shop.prices['banane:normal'] === 0);
+assert.ok(Number.isFinite(S.sellPrice(gbad.sections.shop, 'apfel:normal'))); runDay(gbad);
+
 // Bot spielt: kauft der Reihe nach, was er sich leisten kann
 const game = R.newGame();
 const A = R.ACTIONS, b = () => game.branches[0];
