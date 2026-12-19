@@ -154,6 +154,16 @@ sz.boxes = 0; sz.boxLeft = 0; sz.stores[0].stock = { 'karotte:normal': 30 }; S.S
 assert.strictEqual(sz.boxes, 5); assert.strictEqual(sz.stores[0].stock['karotte:normal'], 15);
 assert.strictEqual(R.deserialize(R.serialize(gz)).sections.shop.autoBoxes, 5);
 
+// Laden: weitere Läden der Reihe nach
+const gm = R.newGame(); gm.sections.shop = S.SHOP.create(gm); const sm = gm.sections.shop; sm.money = 1e6;
+S.SHOP.actions.buyStore(gm, 0, '2'); assert.strictEqual(sm.stores.length, 1); // erst Laden 1
+S.SHOP.actions.buyStore(gm, 0, '1'); assert.strictEqual(sm.stores[1].site, 1);
+assert.strictEqual(sm.money, 1e6 - Math.round(R.SITES[1].cost * 0.6));
+assert.ok(sm.stores[1].shelves.length > 0);
+sm.money = 10; S.SHOP.actions.buyStore(gm, 0, '2'); assert.strictEqual(sm.stores.length, 2); // zu wenig Geld
+const sl = R.deserialize(R.serialize(gm)).sections.shop; assert.strictEqual(sl.stores.length, 2);
+runDay(gm); assert.ok(sm.stores.every(s => s.customers.length === 0) && sm.stores[1].feed.length > 0);
+
 // Bot spielt: kauft der Reihe nach, was er sich leisten kann
 const game = R.newGame();
 const A = R.ACTIONS, b = () => game.branches[0];

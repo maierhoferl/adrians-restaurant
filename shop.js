@@ -92,6 +92,9 @@
   };
   // Zutaten-Kisten fürs Restaurant: eine Kiste deckt BOX_VALUE € Zutaten und verbraucht BOX_UNITS Stück Lebensmittel aus dem Vorrat.
   const BOX_VALUE = 30, BOX_UNITS = 3, BOX_DISCOUNT = 0.8;
+  const STORE_COST = site => Math.round(SITES[site].cost * 0.6);
+  // Was die Leute an jedem Standort besonders gern kaufen
+  const SITE_LIKES = { 0: [], 1: ['getraenke', 'suess'], 2: ['brot', 'welt'], 3: ['tk', 'getraenke'], 4: ['kaese', 'milch'], 5: ['suess', 'getraenke'], 6: ['welt', 'haushalt'] };
   const KIDS = new Set(['🧒', '👧', '👦']);
   const PEOPLE = ['👩', '👨', '🧓', '👵', '👴', '🧒', '👧', '👦', '🧑', '👩‍🦱', '👨‍🦰', '👱‍♀️'];
 
@@ -119,7 +122,7 @@
   function newStore(site) {
     const st = {
       site, level: 0, stock: {}, orders: [], auto: {}, extras: {}, staff: [], rep: 0.6, feed: [],
-      shelves: site === 0 ? ['apfel', 'banane', 'wasser'].map(id => ({ sku: id + ':normal', n: 12, age: 0 })) : [],
+      shelves: ['apfel', 'banane', 'wasser'].map(id => ({ sku: id + ':normal', n: 12, age: 0 })),
     };
     resetStoreDay(st);
     return st;
@@ -154,7 +157,10 @@
   // Wünsche: meist etwas, das es im Laden gibt (sonst wäre der Kiosk ein Frust-Laden), manchmal Neues als Anreiz zum Ausbau.
   function makeWish(shop, st) {
     const ownedCats = Object.keys(CATS).filter(c => shop.cats[c]), other = Object.keys(CATS).filter(c => !shop.cats[c]);
-    const onShelf = [...new Set(st.shelves.map(x => skuInfo(x.sku).good.id))], r = rnd();
+    const onShelf = [...new Set(st.shelves.map(x => skuInfo(x.sku).good.id))];
+    const likes = SITE_LIKES[st.site] || [];
+    if (likes.length && rnd() < 0.2) return { cat: pick(likes) }; // Standort-Vorliebe, auch wenn es die Ware noch nicht gibt
+    const r = rnd();
     if (onShelf.length && r < 0.45) return { good: pick(onShelf) };
     if (r < 0.65) return { cat: pick(ownedCats) };
     if (r < 0.8 || !other.length) { const g = pick(GOODS.filter(x => shop.cats[x.cat])); return rnd() < 0.5 ? { good: g.id } : { good: g.id, variant: pick(skusOfGood(g)).split(':')[1] }; }
@@ -363,6 +369,12 @@
       if (s.n && !spoiled(s)) st.stock[s.sku] = (st.stock[s.sku] || 0) + s.n;
       st.shelves.splice(+i, 1);
     },
+    buyStore(game, view, site) {
+      const shop = S(game);
+      site = +site;
+      if (site !== shop.stores.length || !SITES[site] || !spend(shop, STORE_COST(site))) return;
+      shop.stores.push(newStore(site));
+    },
     packBoxes(game, view, n) { const shop = S(game); for (let i = 0; i < +n && packBox(shop); i++); },
     setAutoBoxes(game, view, n) { if ([0, 3, 5, 10].includes(+n)) S(game).autoBoxes = +n; },
     price(game, view, sku, lv) { if (owned(S(game), sku) && LEVELS[+lv]) S(game).prices[sku] = +lv; },
@@ -380,7 +392,7 @@
   };
   SECTIONS.shop = SHOP;
 
-  const API = { BOX_VALUE, BOX_UNITS, EXTRAS, SHOP, newShop, newStore, skuInfo, skusOf, skusOfGood, GOODS, GOOD, CATS, VARIANTS, SHOP_LEVELS, SHOP_STAFF, SHELF_CAP, spoiled, sellPrice, onShelves, onOrder, wishLabel };
+  const API = { STORE_COST, SITE_LIKES, BOX_VALUE, BOX_UNITS, EXTRAS, SHOP, newShop, newStore, skuInfo, skusOf, skusOfGood, GOODS, GOOD, CATS, VARIANTS, SHOP_LEVELS, SHOP_STAFF, SHELF_CAP, spoiled, sellPrice, onShelves, onOrder, wishLabel };
   if (typeof module !== 'undefined') module.exports = API;
 
   // =====================================================================
@@ -585,7 +597,17 @@
     if (stockFood < BOX_UNITS) h += '<p class="hint">💡 Für Kisten brauchst du Lebensmittel im Vorrat – bestell bei 🚚 Einkauf etwas mehr als ins Regal passt.</p>';
     return h;
   }
-  const TABS = { waren: ['📦 Waren', tabWaren], einkauf: ['🚚 Einkauf', tabEinkauf], ausbau: ['🏗️ Ausbau', tabAusbau], team: ['👥 Team', tabTeam], kunde: ['🍽️ Großkunde', tabKunde] };
+  function tabLaeden(shop, st, view, H) {
+    let h = `<p class="hint">Ein neuer Laden startet als Kiosk mit ein bisschen Obst und Wasser. Warengruppen und Preise gelten überall – Regale, Vorrat, Ausstattung und Personal hat jeder Laden selbst. Jeder Standort hat seine Lieblingswaren!</p>`;
+    SITES.forEach((site, i) => {
+      const likes = (SITE_LIKES[i] || []).map(c => CATS[c].emoji).join('');
+      const right = i < shop.stores.length ? (i === view ? H.done('du bist hier') : `<button class="buy" data-a="view|${i}">Ansehen</button>`)
+        : i === shop.stores.length ? H.buy('buyStore|' + i, STORE_COST(i), 'Eröffnen') : H.locked('🔒 erst der vorige');
+      h += H.row(site.emoji, site.name, `${i ? `+${Math.round((site.f - 1) * 100)} % mehr Kunden` : 'Dein erster Laden'}${likes ? ' · mag ' + likes : ''}`, right);
+    });
+    return h;
+  }
+  const TABS = { waren: ['📦 Waren', tabWaren], einkauf: ['🚚 Einkauf', tabEinkauf], ausbau: ['🏗️ Ausbau', tabAusbau], team: ['👥 Team', tabTeam], laeden: ['🏙️ Läden', tabLaeden], kunde: ['🍽️ Großkunde', tabKunde] };
 
   SHOP.ui = {
     defaultTab: 'waren',

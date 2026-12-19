@@ -1139,7 +1139,7 @@ if (typeof document !== 'undefined') {
     else if (act === 'music') MUSIC.toggle();
     else if (act === 'logout') return logout();
     else if (act === 'reset') { if (confirm('Wirklich ganz von vorne anfangen? Alles geht verloren!')) { G = newGame(); resetUI(); save(); cloudPush(); showWelcome(); } }
-    else if (sec !== 'restaurant' && SECTIONS[sec].actions[act]) { SECTIONS[sec].actions[act](G, view, ...args); save(); }
+    else if (sec !== 'restaurant' && SECTIONS[sec].actions[act]) { SECTIONS[sec].actions[act](G, view, ...args); save(); if (act === 'buyStore') view = G.sections.shop.stores.length - 1; }
     else if (sec === 'restaurant' && ACTIONS[act]) { ACTIONS[act](G, b, ...args); save(); if (act === 'buyBranch') view = G.branches.length - 1; }
     shopDirty = true;
     render();
