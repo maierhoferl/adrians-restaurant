@@ -215,6 +215,24 @@ function dailyCosts(b) {
   return { rent, wages, ads };
 }
 
+// ---------- Bereiche ----------
+// Jeder Bereich (Restaurant, Laden, …) hat eine eigene Kasse. Das Restaurant behält seine Felder oben im Spielstand,
+// alle anderen leben in game.sections[id]. Ein Bereich läuft erst, wenn sein Zustand existiert.
+const SECTIONS = { restaurant: { id: 'restaurant', name: 'Restaurant', emoji: '🍽️' } };
+const wallet = (game, id) => id === 'restaurant' ? game.money : game.sections[id]?.money ?? 0;
+function addMoney(game, id, n) { if (id === 'restaurant') game.money += n; else game.sections[id].money += n; }
+const opened = (game, id) => id === 'restaurant' || (!!SECTIONS[id] && !!game.sections[id]);
+function transfer(game, from, to, amount) {
+  if (from === to || !opened(game, from) || !opened(game, to)) return 0;
+  const have = Math.max(0, wallet(game, from));
+  const n = amount === 'all' ? have : Math.min(Math.max(0, +amount || 0), have);
+  if (!n) return 0;
+  addMoney(game, from, -n); addMoney(game, to, n);
+  return n;
+}
+// Zutaten fürs Restaurant: kommt aus dem Laden, wenn der etwas liefern kann, sonst Normalpreis.
+const supplyCost = (game, base) => SECTIONS.shop?.supply && game.sections.shop ? SECTIONS.shop.supply(game, base) : base;
+
 // ---------- Zustand ----------
 function newBranch(site) {
   const b = {
@@ -235,7 +253,7 @@ function newGame() {
   return {
     money: 250, day: 1, t: OPEN, weather: 'sun', speed: 1,
     recipes: { spaghetti: true, wasser: true }, equip: { herd: true }, prices: {}, special: null, off: {}, trends: [],
-    branches: [newBranch(0)], summary: null,
+    branches: [newBranch(0)], summary: null, sections: {},
   };
 }
 
@@ -328,7 +346,7 @@ function placeOrder(g, b, game) {
     const f = choose(fav.length ? fav : foods), d = wanted || choose(drinks);
     for (const it of [f, d]) g.order.push({ id: it.id, emoji: it.emoji, kind: it.kind, price: priceOf(game, it.id), mult: multOf(game, it.id) });
     b.kitchen.push({ g, kind: 'cook', item: f });
-    const cost = d.price * 0.25 * ingredientMult(b, game); game.money -= cost; b.today.ingredients += cost;
+    const cost = supplyCost(game, d.price * 0.25 * ingredientMult(b, game)); game.money -= cost; b.today.ingredients += cost;
   }
   const t = g.trendy && game.trends.find(x => x.bad);
   g.trend = t ? { icon: t.emoji, name: t.name, ok: !g.order.some(o => bad.has(o.id)) } : null;
@@ -393,7 +411,7 @@ function takeJob(b, role, game) {
     while (b.kitchen.length) {
       const j = b.kitchen.shift();
       if (j.g.gone) continue;
-      const cost = j.item.price * 0.3 * ingredientMult(b, game); game.money -= cost; b.today.ingredients += cost;
+      const cost = supplyCost(game, j.item.price * 0.3 * ingredientMult(b, game)); game.money -= cost; b.today.ingredients += cost;
       return { ...j, left: Math.ceil(j.item.time * (b.up.kueche ? 0.75 : 1)) };
     }
     return null;
@@ -459,6 +477,10 @@ function endDay(game) {
   s.tax = taxOf(s.revenue - s.ingredients - s.rent - s.wages - s.ads);
   game.money -= s.tax;
   s.profit = s.revenue - s.ingredients - s.rent - s.wages - s.ads - s.tax;
+  s.sections = {};
+  for (const id in game.sections) s.sections[id] = SECTIONS[id].endDay(game);
+  // ponytail: Freischaltung prüft nur den Kassenstand am Abend, nicht den Höchststand des Tages
+  if (SECTIONS.shop && !game.sections.shop && (game.day >= 5 || game.money >= 1000)) { game.sections.shop = SECTIONS.shop.create(game); s.unlocked = 'shop'; }
   s.trendsEnded = game.trends.filter(t => --t.days <= 0);
   game.trends = game.trends.filter(t => t.days > 0);
   s.trendsNew = [];
@@ -491,8 +513,9 @@ function rollTrend(game) {
 
 function step(game) {
   for (const b of game.branches) stepBranch(b, game);
+  for (const id in game.sections) SECTIONS[id].step(game);
   game.t++;
-  const busy = game.branches.some(b => b.groups.length || b.queue.length);
+  const busy = game.branches.some(b => b.groups.length || b.queue.length) || Object.keys(game.sections).some(id => SECTIONS[id].busy(game));
   if ((game.t >= CLOSE && !busy) || game.t >= HARD_CLOSE) endDay(game);
 }
 
@@ -547,18 +570,22 @@ function serialize(game) {
       staff: b.staff.map(w => ({ role: w.role })), decor: b.decor, ads: b.ads, up: b.up, rep: b.rep,
       missingCuisine: b.missingCuisine, missingDrink: b.missingDrink,
     })),
+    sections: game.sections,
   });
 }
 function deserialize(json) {
   const d = JSON.parse(json);
   const game = { ...newGame(), ...d, t: OPEN, summary: null };
   game.branches = d.branches.map(x => { const b = { ...newBranch(x.site), ...x, feed: [] }; resetDay(b); return b; });
+  game.sections = {};
+  for (const [id, st] of Object.entries(d.sections || {})) if (SECTIONS[id]?.load) game.sections[id] = SECTIONS[id].load(st, game);
   return game;
 }
 
-if (typeof module !== 'undefined') {
-  module.exports = { newGame, step, happiness, wishes, ACTIONS, serialize, deserialize, priceOf, dailyCosts, OPEN, TRENDS, taxOf, rollTrend, makeGroup, placeOrder, arrivalChance };
-}
+const GAME = { newGame, step, happiness, wishes, ACTIONS, serialize, deserialize, priceOf, dailyCosts, OPEN, TRENDS, taxOf, rollTrend, makeGroup, placeOrder, arrivalChance,
+  SECTIONS, wallet, addMoney, transfer, supplyCost, opened, CLOSE, HARD_CLOSE, LAST_IN, SITES, CULTURES, LEVELS, ITEMS, rnd, rint, pick, round10, HOUR_CURVE, CUR };
+if (typeof module !== 'undefined') module.exports = GAME;
+else globalThis.GAME = GAME;
 
 // =====================================================================
 // ---------- Darstellung ----------

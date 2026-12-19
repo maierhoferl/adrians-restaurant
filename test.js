@@ -51,6 +51,32 @@ assert.ok(R.wishes(guest(), b5).some(w => w.key === 'trend' && w.ok));
 const g6 = R.newGame();
 for (let i = 0; i < 200; i++) { g6.trends = []; const a = R.rollTrend(g6); g6.trends.push(a); const c = R.rollTrend(g6); assert.ok(a && c && a.id !== c.id && !(a.tol && c.tol)); }
 
+// Bereiche: Umbuchen, Speichern, Tageslauf mit Test-Bereich
+const fake = { id: 'fake', name: 'Test', emoji: '🧪', create: () => ({ money: 0, open: 0 }), load: s => ({ ...s, open: 0 }),
+  step: g => { g.sections.fake.open++; }, busy: g => g.sections.fake.open < 1000, endDay: () => ({ title: 'T', revenue: 0, costs: [], tax: 0, profit: 0 }), actions: {} };
+R.SECTIONS.fake = fake;
+const gs = R.newGame(); gs.sections.fake = fake.create(gs); gs.money = 300;
+assert.strictEqual(R.transfer(gs, 'restaurant', 'fake', 100), 100);
+assert.strictEqual(R.transfer(gs, 'restaurant', 'fake', 'all'), 200);
+assert.strictEqual(R.transfer(gs, 'fake', 'restaurant', 9999), 300);
+for (const bad of [-5, 0, 'abc', NaN]) assert.strictEqual(R.transfer(gs, 'restaurant', 'fake', bad), 0);
+assert.strictEqual(R.transfer(gs, 'restaurant', 'nope', 50), 0);
+assert.strictEqual(gs.money + gs.sections.fake.money, 300);
+gs.money = -20; assert.strictEqual(R.transfer(gs, 'restaurant', 'fake', 'all'), 0);
+const gl = R.deserialize(R.serialize(gs)); assert.strictEqual(gl.sections.fake.money, 0);
+const old = JSON.parse(R.serialize(R.newGame())); delete old.sections;
+assert.deepStrictEqual(R.deserialize(JSON.stringify(old)).sections, {});
+const ghost = JSON.parse(R.serialize(R.newGame())); ghost.sections = { weg: { money: 5 } };
+assert.deepStrictEqual(R.deserialize(JSON.stringify(ghost)).sections, {});
+// busy-Bereich hält den Tag offen, aber nie über HARD_CLOSE
+const gb = R.newGame(); gb.sections.fake = fake.create(gb);
+while (!gb.summary) R.step(gb);
+assert.ok(gb.summary.sections.fake && gb.t === R.OPEN && gb.summary.day === 1);
+assert.ok(gb.sections.fake.open >= R.HARD_CLOSE - R.OPEN && gb.sections.fake.open <= R.HARD_CLOSE - R.OPEN + 1);
+delete R.SECTIONS.fake;
+// Zutaten ohne Laden: unverändert
+assert.strictEqual(R.supplyCost(R.newGame(), 2.5), 2.5);
+
 // Bot spielt: kauft der Reihe nach, was er sich leisten kann
 const game = R.newGame();
 const A = R.ACTIONS, b = () => game.branches[0];
