@@ -613,13 +613,13 @@ if (typeof document !== 'undefined') {
   const NOBAR = '<div class="bar off"><i></i></div>';
   function tableHTML(t) {
     const big = t.area === 'big' ? ' big' : '';
-    if (t.area === 'out' && G.weather === 'rain') return `<div class="table closed"><div class="people"></div><div class="top">🌧️</div><small>zu (Regen)</small>${NOBAR}</div>`;
+    if (t.area === 'out' && G.weather === 'rain') return `<div class="table closed"><div class="people"></div><div class="top"><span>🌧️</span></div><small>zu (Regen)</small>${NOBAR}</div>`;
     const g = t.g;
-    if (!g) return `<div class="table empty${big}"><div class="people"></div><div class="top">${big ? '🎂 🪑🪑' : '🪑'}</div><small>${big ? 'Festtafel frei' : 'frei'}</small>${NOBAR}</div>`;
+    if (!g) return `<div class="table empty${big}"><div class="people"></div><div class="top"><span>${big ? '🎂' : ''}</span></div><small>${big ? 'Festtafel frei' : 'frei'}</small>${NOBAR}</div>`;
     const status = { waitOrder: '🙋 will bestellen', waitFood: '⏳ wartet aufs Essen', eating: '😋 isst', waitPay: '💶 will zahlen' }[g.state];
     const top = g.state === 'eating' || g.state === 'waitPay' ? g.order.filter(o => o.kind === 'food').map(o => o.emoji).join('') : groupWish(g);
     return `<div class="table busy${big} ${g.state}" title="${g.label}: ${wishTitle(g)}">
-      <div class="people">${g.people.join('')}</div><div class="top">${top}</div>
+      <div class="people">${g.people.join('')}</div><div class="top"><span>${top}</span></div>
       <small>${status}</small>${g.state === 'eating' ? NOBAR : patienceBar(g)}</div>`;
   }
   function workerHTML(w) {
@@ -640,6 +640,7 @@ if (typeof document !== 'undefined') {
         <div class="plane"><div class="tables">${list.map(tableHTML).join('') || '<p class="hint" style="grid-column:1/-1">Noch leer – kauf Terrassentische (bei Einrichtung). ⛱️</p>'}</div></div></div>`;
     const decor = Object.keys(b.decor).map(k => DECOR[k].emoji).join(' ');
     const tipText = advice(b);
+    $('floor').className = 'site' + b.site + ' ' + dayPart(G.t);
     $('floor').innerHTML = `
       <div class="tip"><span class="big">👨‍🍳</span><p title="${esc(tipText)}"><b>Adrian sagt:</b> ${tipText}</p></div>
       <div class="area door"><h3>🚪 Eingang <small>– ${b.queue.length} von ${maxQueue(b)} Gruppen warten</small></h3>
@@ -650,6 +651,15 @@ if (typeof document !== 'undefined') {
       ${b.terrace ? deck('terrace', '🌳 Terrasse', tground) : ''}
       <div class="area team"><h3>👥 Team <small>· 🍳 ${b.kitchen.length} Gerichte warten auf die Küche${b.up.liefer ? ` · 🛵 ${b.today.deliveries} geliefert` : ''}</small></h3>
         <div class="workers">${b.staff.map(workerHTML).join('')}</div></div>`;
+  }
+
+  function renderStreet() {
+    const b = G.branches[view], site = SITES[b.site];
+    const flags = [...menuCultures(G)].map(c => `<span title="${CULTURES[c].name}">${CULTURES[c].flag}</span>`).join(' ');
+    $('street').innerHTML = streetSVG(b, G) + `<div class="addr">
+      <b>📍 ${site.emoji} ${site.name}</b><span>${ADDRESS[b.site]} – ${SITE_TEXT[b.site]}</span>
+      <span>Küche: ${flags || '–'}</span>${G.branches.length > 1 ? `<span>Filiale ${view + 1} von ${G.branches.length}</span>` : ''}
+      <span>⏰ ${clock(OPEN)}–${clock(CLOSE)} Uhr</span></div>`;
   }
 
   function renderFeed() {
@@ -1051,7 +1061,7 @@ if (typeof document !== 'undefined') {
   });
 
   function render() {
-    renderTop(); renderFloor(); renderFeed();
+    renderTop(); renderStreet(); renderFloor(); renderFeed();
     if (shopDirty) renderShop();
     updateAffordable();
   }
