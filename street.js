@@ -9,7 +9,7 @@ const STREET_CAR = ['🚗', '🚌', '🚗', '🚲', '🚜', '🚕', '🚕'];
 
 function dayPart(t) { return t < 690 ? 'morning' : t < 1050 ? 'day' : t < 1200 ? 'evening' : 'night'; }
 
-function streetSVG(b, game) {
+function sceneKit(game) {
   const part = dayPart(game.t), wx = game.weather, night = part === 'night', dark = night || part === 'evening';
   const rain = wx === 'rain', cloudy = wx !== 'sun';
   const sky = rain ? (night ? ['#0e1530', '#2a3350'] : ['#6c7a8d', '#b4bfcc'])
@@ -32,7 +32,12 @@ function streetSVG(b, game) {
       <line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy - r * 0.55}" stroke="#333" stroke-width="2.5" stroke-linecap="round" transform="rotate(${h * 30} ${cx} ${cy})"/>
       <line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy - r * 0.8}" stroke="#333" stroke-width="1.5" stroke-linecap="round" transform="rotate(${m * 6} ${cx} ${cy})"/>`;
   };
+  return { part, wx, night, dark, rain, cloudy, sky, WIN, open, R, T, anim, tree, pine, windows, house, clock };
+}
 
+// Himmel, Standort-Hintergrund, Gehsteig und Straße – alles hinter dem Gebäude
+function sceneBack(site, game) {
+  const { part, night, dark, rain, cloudy, sky, WIN, open, R, T, anim, tree, pine, windows, house, clock } = sceneKit(game);
   // ----- Himmel -----
   let s = `<defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sky[0]}"/><stop offset="1" stop-color="${sky[1]}"/></linearGradient>
@@ -92,13 +97,51 @@ function streetSVG(b, game) {
       .map(([x, w, h], i) => R(x, 205 - h, w, h, ['#6c7a91', '#7f8da3', '#5d6a80', '#8a96aa'][i % 4]) + windows(x + 6, 213 - h, Math.floor((w - 6) / 12), Math.floor((h - 12) / 16), 12, 16)).join('')
       + R(700, 20, 6, 30, '#9aa5b8') + `<circle cx="703" cy="${20}" r="4" fill="#ff4d4d" ${anim('blink')}/>`,
   ];
-  s += BACK[b.site]();
-  if (b.site <= 2) s += tree(222, 0.9) + tree(578, 0.8);
+  s += BACK[site]();
+  if (site <= 2) s += tree(222, 0.9) + tree(578, 0.8);
 
   // ----- Gehsteig und Straße -----
   s += R(0, 205, 800, 40, 'url(#cob)') + R(0, 245, 800, 6, '#9a9a9a') + R(0, 251, 800, 59, '#55585e')
     + `<line x1="0" y1="282" x2="800" y2="282" stroke="#f1f1f1" stroke-width="3" stroke-dasharray="30 24"/>`;
   if (rain) s += [[120, 230], [480, 238], [690, 226]].map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="26" ry="4" fill="#a9c6e0" opacity=".8"/>`).join('');
+  return s;
+}
+
+// Laterne mit Adress-Schild, Fußgänger, Auto
+function sceneStreetLife(site, game) {
+  const { part, night, dark, rain, cloudy, sky, WIN, open, R, T, anim, tree, pine, windows, house, clock } = sceneKit(game);
+  let s = '';
+  const addr = ADDRESS[site], sw = addr.length * 5.4 + 12;
+  s += R(226, 120, 5, 125, '#3a3f47') + `<path d="M228 122 q0 -10 12 -10 h8" stroke="#3a3f47" stroke-width="4" fill="none"/>` + R(242, 110, 14, 8, '#3a3f47', 'rx="2"')
+    + R(228 - sw / 2, 172, sw, 15, '#1c4f9c', 'rx="2" stroke="#fff" stroke-width="1.5"') + T(228, 183, 9, addr, 'text-anchor="middle" fill="#fff" font-weight="600"');
+  if (!night) s += `<g ${anim('walk')}>${T(830, 242, 22, '🚶‍♀️')}</g><g ${anim('walk', 9)}>${T(830, 244, 18, '🐕')}</g><g ${anim('walk', 16)}>${T(830, 242, 20, '🧒')}</g>`;
+  s += `<g ${anim('car')}>${T(840, 304, 34, STREET_CAR[site])}</g>`;
+  return s;
+}
+
+// Regen, Dämmerung, Sterne und Mond – liegt über allem außer Lichtern
+function sceneFront(game) {
+  const { part, night, dark, rain, cloudy, sky, WIN, open, R, T, anim, tree, pine, windows, house, clock } = sceneKit(game);
+  let s = '';
+  if (rain) s += `<g ${anim('rainfall')}><rect x="-40" y="-72" width="900" height="400" fill="url(#raindrops)"/></g>`;
+  if (part === 'evening') s += R(0, 0, 800, 310, '#ff7a3d', 'opacity=".10"') + R(0, 0, 800, 310, '#2a1a5a', 'opacity=".14"');
+  if (night) s += R(0, 0, 800, 310, '#0b1440', 'opacity=".42"');
+
+  // ----- Lichter (liegen über der Dämmerung) -----
+  if (night) {
+    s += [[60, 20], [160, 44], [300, 16], [470, 30], [610, 14], [720, 52], [380, 60], [540, 66]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="1.6" fill="#fff" ${anim('twinkle', i * 0.7)}/>`).join('');
+    if (!rain) s += `<circle cx="700" cy="44" r="18" fill="#fff6d5"/><circle cx="708" cy="40" r="15" fill="${sky[0]}"/>`;
+  }
+  return s;
+}
+
+function sceneSvg(label, inner) {
+  return `<svg viewBox="0 0 800 310" role="img" aria-label="${label}" style="--t:-${(performance.now() / 1000).toFixed(2)}s">${inner}</svg>`;
+}
+
+function streetSVG(b, game) {
+  const { part, night, dark, rain, cloudy, sky, WIN, open, R, T, anim, tree, pine, windows, house, clock } = sceneKit(game);
+  let s = sceneBack(b.site, game);
 
   // ----- Terrasse -----
   const tout = b.tables.filter(t => t.area === 'out'), outCap = 6 + (b.up.terrasse2 ? 4 : 0);
@@ -142,10 +185,6 @@ function streetSVG(b, game) {
   const dish = game.special ? ITEM[game.special] : menu(game, 'food')[0];
   if (dish) s += `<g transform="translate(470 244)"><path d="M-16 0 L-11 -34 H11 L16 0" stroke="#6b4524" stroke-width="3" fill="none"/>${R(-13, -34, 26, 24, '#2d3436', 'rx="2"')}${T(0, -26, 6, 'HEUTE', 'text-anchor="middle" fill="#fff" font-weight="700"')}${T(0, -12, 12, dish.emoji, 'text-anchor="middle"')}</g>`;
 
-  // ----- Straßenmöbel -----
-  const addr = ADDRESS[b.site], sw = addr.length * 5.4 + 12;
-  s += R(226, 120, 5, 125, '#3a3f47') + `<path d="M228 122 q0 -10 12 -10 h8" stroke="#3a3f47" stroke-width="4" fill="none"/>` + R(242, 110, 14, 8, '#3a3f47', 'rx="2"')
-    + R(228 - sw / 2, 172, sw, 15, '#1c4f9c', 'rx="2" stroke="#fff" stroke-width="1.5"') + T(228, 183, 9, addr, 'text-anchor="middle" fill="#fff" font-weight="600"');
   if (b.ads.plakat) s += `<g transform="translate(710 245)">${R(-14, -70, 28, 70, '#e9e1cf')}${R(-17, -74, 34, 6, '#4b6b4b', 'rx="3"')}${R(-12, -60, 24, 34, '#ffd43b')}${T(0, -46, 7, 'ADRIANS', 'text-anchor="middle" fill="#d9480f" font-weight="700"')}${T(0, -32, 12, '🍽️', 'text-anchor="middle"')}</g>`;
   if (b.up.parkplatz) s += R(650, 200, 3, 45, '#666') + R(642, 188, 20, 20, '#1c4f9c', 'rx="3"') + T(652, 204, 15, 'P', 'text-anchor="middle" fill="#fff" font-weight="700"')
     + T(690, 278, 30, '🚙') + T(740, 278, 30, '🚗');
@@ -154,13 +193,7 @@ function streetSVG(b, game) {
 
   // ----- Leute -----
   b.queue.slice(0, 3).forEach((g, i) => { s += T(310 + i * 22, 240, 20, g.people[0]); });
-  if (!night) s += `<g ${anim('walk')}>${T(830, 242, 22, '🚶‍♀️')}</g><g ${anim('walk', 9)}>${T(830, 244, 18, '🐕')}</g><g ${anim('walk', 16)}>${T(830, 242, 20, '🧒')}</g>`;
-  s += `<g ${anim('car')}>${T(840, 304, 34, STREET_CAR[b.site])}</g>`;
-
-  // ----- Regen, Dämmerung -----
-  if (rain) s += `<g ${anim('rainfall')}><rect x="-40" y="-72" width="900" height="400" fill="url(#raindrops)"/></g>`;
-  if (part === 'evening') s += R(0, 0, 800, 310, '#ff7a3d', 'opacity=".10"') + R(0, 0, 800, 310, '#2a1a5a', 'opacity=".14"');
-  if (night) s += R(0, 0, 800, 310, '#0b1440', 'opacity=".42"');
+  s += sceneStreetLife(b.site, game) + sceneFront(game);
 
   // ----- Lichter (liegen über der Dämmerung) -----
   if (night) {
@@ -187,5 +220,5 @@ function streetSVG(b, game) {
     + T(400, 137, 18, 'Adrians Restaurant', 'text-anchor="middle" fill="#fff7e0" font-weight="700" font-family="Fredoka, sans-serif"')
     + T(292, 136, 13, '🍴') + T(492, 136, 13, '🍴');
 
-  return `<svg viewBox="0 0 800 310" role="img" aria-label="Adrians Restaurant von außen – ${SITES[b.site].name}, ${addr}" style="--t:-${(performance.now() / 1000).toFixed(2)}s">${s}</svg>`;
+  return sceneSvg(`Adrians Restaurant von außen – ${SITES[b.site].name}, ${ADDRESS[b.site]}`, s);
 }
