@@ -303,3 +303,16 @@ aside { position: sticky; top: 70px; max-height: calc(100vh - 86px); display: fl
 #street .rainfall { animation: s-rain .5s linear infinite; }
 @keyframes s-rain { to { transform: translate(-12px, 36px); } }
 @media (prefers-reduced-motion: reduce) { #street svg [class] { animation: none !important; } }
+
+/* Bereichs-Reiter in der Kopfzeile + Umbuchen */
+.pill.sec { border: 0; cursor: pointer; font: inherit; font-weight: 600; background: #fff3; color: #fff; min-width: 0; transition: transform .15s; }
+.pill.sec.on { background: #fff; color: var(--good); box-shadow: 0 2px 0 #0002; }
+.pill.sec.neg, .pill.sec.on.neg { color: var(--bad); }
+.pill.sec:hover { transform: translateY(-1px); }
+.pill.tfbtn { border: 0; cursor: pointer; font-size: 1.15rem; background: #ffd43b; }
+.kids.tf { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.kids.tf .kid.on { border-color: var(--brand); background: #fff0e6; }
+.kids.tf small { font-variant-numeric: tabular-nums; }
+.tfamt { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin: 8px 0; }
+.tfamt .buy { font-size: 1rem; padding: 10px 16px; }
+.tfmsg { min-height: 1.5em; text-align: center; color: var(--good); }

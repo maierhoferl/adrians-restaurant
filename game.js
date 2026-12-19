@@ -592,6 +592,18 @@ else globalThis.GAME = GAME;
 // =====================================================================
 if (typeof document !== 'undefined') {
   let G, view = 0, tab = 'einrichtung', shopDirty = true, ticks = 0;
+  // Bereich, den man gerade sieht; Filiale/Reiter pro Bereich gemerkt
+  let sec = 'restaurant', views = {}, tabsBy = {}, tf = { from: 'restaurant', to: 'shop' };
+  const secIds = () => Object.keys(SECTIONS).filter(id => opened(G, id));
+  const UI = () => SECTIONS[sec].ui;
+  function switchSec(id) {
+    if (!opened(G, id)) return;
+    views[sec] = view; tabsBy[sec] = tab; sec = id;
+    view = views[id] ?? 0; tab = tabsBy[id] ?? (id === 'restaurant' ? 'einrichtung' : SECTIONS[id].ui.defaultTab);
+    const st = G.sections[id];
+    if (st && !st.introSeen && SECTIONS[id].ui.intro) { st.introSeen = true; modal(SECTIONS[id].ui.intro + '<button class="go" data-a="close">Los geht\'s! ▶</button>'); }
+  }
+  function resetUI() { sec = 'restaurant'; view = 0; tab = 'einrichtung'; views = {}; tabsBy = {}; }
   const $ = id => document.getElementById(id);
   const fmt = n => { const r = Math.round(n * 100) / 100; return r.toLocaleString('de-DE', { minimumFractionDigits: Number.isInteger(r) ? 0 : 2, maximumFractionDigits: 2 }) + ' ' + CUR; };
   const money = n => Math.round(n).toLocaleString('de-DE') + ' ' + CUR;
@@ -606,7 +618,8 @@ if (typeof document !== 'undefined') {
     $('top').innerHTML = `
       <h1>🍽️ Adrians Restaurant</h1>
       <div class="pill" title="Wer spielt">${ME.avatar} ${esc(ME.name)}</div>
-      <div class="pill money ${G.money < 0 ? 'neg' : ''}" title="Dein Geld">💰 ${money(G.money)}</div>
+      ${secIds().map(id => `<button class="pill money sec ${sec === id ? 'on' : ''} ${wallet(G, id) < 0 ? 'neg' : ''}" data-a="sec|${id}" title="Kasse ${SECTIONS[id].name}">${secIds().length > 1 ? SECTIONS[id].emoji + ' ' + SECTIONS[id].name : '💰'} ${money(wallet(G, id))}</button>`).join('')}
+      ${secIds().length > 1 ? '<button class="pill tfbtn" data-a="transferOpen" title="Geld zwischen den Kassen umbuchen">💸</button>' : ''}
       <div class="pill" title="Tag">📅 Tag ${G.day}</div>
       <div class="pill" title="Wetter heute">${w.emoji} ${w.name}</div>
       <div class="pill" title="Uhrzeit">🕐 ${clock(G.t)}</div>
@@ -615,6 +628,11 @@ if (typeof document !== 'undefined') {
         ${[[0, '⏸'], [1, '▶'], [2, '⏩'], [4, '⏭']].map(([s, l]) => `<button data-a="speed|${s}" class="${G.speed === s ? 'on' : ''}" title="${s ? s + '× Tempo' : 'Pause'}">${l}</button>`).join('')}
         <button data-a="music" class="${MUSIC.on ? 'on' : ''}" title="Musik an/aus">${MUSIC.on ? '🎵' : '🔇'}</button>
       </div>`;
+    if (sec !== 'restaurant') {
+      const pl = UI().places(G);
+      $('branches').innerHTML = pl.length < 2 ? '' : pl.map((p, i) => `<button data-a="view|${i}" class="${i === view ? 'on' : ''}">${p.label}</button>`).join('');
+      return;
+    }
     $('branches').innerHTML = G.branches.length < 2 ? '' : G.branches.map((b, i) => {
       const d = b.today, avg = d.happyN ? d.happySum / d.happyN : null;
       return `<button data-a="view|${i}" class="${i === view ? 'on' : ''}">${SITES[b.site].emoji} ${SITES[b.site].name} ${avg === null ? '😶' : moodEmoji(avg)}</button>`;
@@ -755,6 +773,9 @@ if (typeof document !== 'undefined') {
   const buy = (act, cost, label = 'Kaufen') => `<button class="buy" data-a="${act}" data-cost="${cost}">${label}<b>${fmt(cost)}</b></button>`;
   const done = (t = '✅') => `<span class="done">${t}</span>`;
   const locked = t => `<span class="locked">${t}</span>`;
+  const bar = (p, color = barColor(p)) => `<div class="bar"><i style="width:${Math.min(100, Math.max(0, p))}%;background:${color}"></i></div>`;
+  // Helfer für andere Bereiche (shop.js …)
+  const mkH = () => ({ fmt, money, clock, esc, row, buy, done, locked, bar, stars, moodEmoji, modal, closeModal });
 
   const TABS = { einrichtung: '🪑 Einrichtung', karte: '📖 Speisekarte', team: '👥 Team', deko: '🌸 Deko', werbung: '📣 Werbung', filialen: '🏙️ Filialen' };
 
@@ -846,6 +867,16 @@ if (typeof document !== 'undefined') {
   }
 
   function renderShop() {
+    if (sec !== 'restaurant') {
+      const tabs = UI().tabs(G);
+      if (!tabs[tab]) tab = UI().defaultTab;
+      $('tabs').innerHTML = Object.entries(tabs).map(([k, l]) => `<button data-a="tab|${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('');
+      const scroll = $('shop').scrollTop;
+      $('shop').innerHTML = UI().tab(G, view, tab, mkH());
+      $('shop').scrollTop = scroll;
+      shopDirty = false;
+      return;
+    }
     const b = G.branches[view];
     $('tabs').innerHTML = Object.entries(TABS).map(([k, l]) => `<button data-a="tab|${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('');
     const fn = { einrichtung: shopEinrichtung, karte: shopKarte, team: shopTeam, deko: shopDeko, werbung: shopWerbung, filialen: shopFilialen }[tab];
@@ -855,7 +886,7 @@ if (typeof document !== 'undefined') {
     shopDirty = false;
   }
   function updateAffordable() {
-    document.querySelectorAll('[data-cost]').forEach(el => { el.disabled = G.money < +el.dataset.cost; });
+    document.querySelectorAll('[data-cost]').forEach(el => { el.disabled = wallet(G, sec) < +el.dataset.cost; });
   }
 
   // ----- Fenster -----
@@ -866,7 +897,7 @@ if (typeof document !== 'undefined') {
     const s = G.summary, avg = s.happyN ? Math.round(s.happySum / s.happyN) : 0, w = WEATHER[s.weather];
     const line = (l, v, cls = '') => `<tr class="${cls}"><td>${l}</td><td>${v >= 0 ? '+' : '−'} ${fmt(Math.abs(v))}</td></tr>`;
     modal(`
-      <h2>🌙 Tag ${s.day} ist vorbei!</h2>
+      <h2>🌙 Tag ${s.day} ist vorbei!</h2>${Object.keys(s.sections || {}).length ? '<h3>🍽️ Restaurant</h3>' : ''}
       <p class="big-msg">${s.profit >= 0 ? '🎉 Super, du hast heute Gewinn gemacht!' : '😟 Heute hast du mehr ausgegeben als eingenommen.'}</p>
       <table class="costs">
         ${line('💶 Einnahmen von Gästen', s.revenue, 'plus')}
@@ -879,11 +910,29 @@ if (typeof document !== 'undefined') {
         <div class="stat"><span>Zufriedenheit</span><b>${moodEmoji(avg)} ${avg}%</b></div>
         <div class="stat"><span>Verpasst</span><b>${s.missed + s.left}</b></div>
       </div>
+      ${Object.entries(s.sections || {}).map(([id, x]) => `<h3>${SECTIONS[id].emoji} ${x.title}</h3><table class="costs">
+        ${line('💶 Einnahmen', x.revenue, 'plus')}${x.costs.map(([l, v]) => line(l, -v)).join('')}${x.tax ? line('🏛️ Steuern', -x.tax) : ''}
+        <tr class="${x.profit >= 0 ? 'plus' : 'minus'} total"><th>${x.profit >= 0 ? 'Gewinn' : 'Verlust'}</th><th>${x.profit >= 0 ? '+' : '−'} ${fmt(Math.abs(x.profit))}</th></tr></table>
+        ${(x.notes || []).map(n => `<p class="hint">${n}</p>`).join('')}`).join('')}
+      ${s.unlocked === 'shop' ? '<p class="big-msg">🎉 Neu: Dein eigener Kiosk! Tipp oben auf 🛒 Laden.</p>' : ''}
       ${s.tax ? '<p class="hint">🏛️ Wer viel verdient, zahlt Steuern an die Stadt – für Schulen, Straßen und Spielplätze. Je mehr Gewinn, desto mehr Steuern.</p>' : ''}
       ${s.trendsNew.map(t => `<p>📢 <b>Neue Stimmung: ${t.emoji} ${t.name}</b><br><small>${esc(trendTitle(t))}</small></p>`).join('')}
       ${s.trendsEnded.map(t => `<p>👋 ${t.emoji} ${t.name} ist vorbei.</p>`).join('')}
       <p>Wetter morgen: <b>${w.emoji} ${w.name}</b>${s.weather === 'rain' ? ' – die Terrasse bleibt zu.' : ''}</p>
       <button class="go" data-a="nextDay">Nächster Tag ▶</button>`);
+  }
+
+  function showTransfer(msg = '') {
+    const ids = secIds();
+    if (!ids.includes(tf.from)) tf.from = 'restaurant';
+    if (!ids.includes(tf.to) || tf.to === tf.from) tf.to = ids.find(id => id !== tf.from);
+    const btns = k => ids.map(id => `<button class="kid ${tf[k] === id ? 'on' : ''}" data-a="${k === 'from' ? 'tfFrom' : 'tfTo'}|${id}">
+      <span>${SECTIONS[id].emoji}</span>${SECTIONS[id].name}<small>${money(wallet(G, id))}</small></button>`).join('');
+    modal(`<h2>💸 Geld umbuchen</h2><p class="hint">Jeder Bereich hat seine eigene Kasse. Hier schiebst du Geld von einer Kasse in die andere – das kostet nichts.</p>
+      <h3>Von</h3><div class="kids tf">${btns('from')}</div><h3>An</h3><div class="kids tf">${btns('to')}</div>
+      <div class="tfamt">${[50, 100, 500].map(n => `<button class="buy" data-a="transfer|${n}" ${wallet(G, tf.from) < n ? 'disabled' : ''}>${money(n)}</button>`).join('')}
+        <button class="buy" data-a="transfer|all" ${wallet(G, tf.from) <= 0 ? 'disabled' : ''}>alles</button></div>
+      <p class="big-msg tfmsg">${msg}</p><button class="go" data-a="close">Fertig ✅</button>`);
   }
 
   function showWelcome() {
@@ -943,7 +992,7 @@ if (typeof document !== 'undefined') {
     if ($('cloudStatus')) $('cloudStatus').textContent = cloudStatus;
   }
   function useNewer(remote) { // ersetzt G, wenn der Cloud-Stand neuer ist
-    if (remote && remote.savedAt > (G.savedAt || 0)) { G = deserialize(JSON.stringify(remote)); view = 0; save(); shopDirty = true; render(); }
+    if (remote && remote.savedAt > (G.savedAt || 0)) { G = deserialize(JSON.stringify(remote)); resetUI(); save(); shopDirty = true; render(); }
   }
 
   function startGame(name, avatar, pin, remote) {
@@ -951,7 +1000,7 @@ if (typeof document !== 'undefined') {
     const local = store.get(SAVE_PREFIX + nameKey(name), null);
     const best = [local, remote].filter(Boolean).sort((a, b) => b.savedAt - a.savedAt)[0];
     G = best ? deserialize(JSON.stringify(best)) : newGame();
-    view = 0; tab = 'einrichtung'; shopDirty = true; cloudStatus = '';
+    resetUI(); shopDirty = true; cloudStatus = '';
     $('login').hidden = true;
     if (!best) showWelcome();
     save(); render();
@@ -1074,21 +1123,32 @@ if (typeof document !== 'undefined') {
     if (!el || el.disabled || !G) return;
     const [act, ...args] = el.dataset.a.split('|');
     const b = G.branches[view];
-    if (act === 'speed') G.speed = +args[0];
+    if (act === 'sec') switchSec(args[0]);
+    else if (act === 'transferOpen') return showTransfer();
+    else if (act === 'tfFrom' || act === 'tfTo') { // gleiche Kasse auf beiden Seiten → tauschen
+      const k = act === 'tfFrom' ? 'from' : 'to', o = k === 'from' ? 'to' : 'from';
+      if (tf[o] === args[0]) tf[o] = tf[k];
+      tf[k] = args[0]; return showTransfer();
+    }
+    else if (act === 'transfer') { const n = transfer(G, tf.from, tf.to, args[0]); save(); render(); return showTransfer(n ? `✅ ${money(n)} von ${SECTIONS[tf.from].emoji} nach ${SECTIONS[tf.to].emoji} gebucht!` : ''); }
+    else if (act === 'speed') G.speed = +args[0];
     else if (act === 'view') { view = +args[0]; }
     else if (act === 'tab') tab = args[0];
     else if (act === 'nextDay') { G.summary = null; closeModal(); }
     else if (act === 'close') closeModal();
     else if (act === 'music') MUSIC.toggle();
     else if (act === 'logout') return logout();
-    else if (act === 'reset') { if (confirm('Wirklich ganz von vorne anfangen? Alles geht verloren!')) { G = newGame(); view = 0; save(); cloudPush(); showWelcome(); } }
-    else if (ACTIONS[act]) { ACTIONS[act](G, b, ...args); save(); if (act === 'buyBranch') view = G.branches.length - 1; }
+    else if (act === 'reset') { if (confirm('Wirklich ganz von vorne anfangen? Alles geht verloren!')) { G = newGame(); resetUI(); save(); cloudPush(); showWelcome(); } }
+    else if (sec !== 'restaurant' && SECTIONS[sec].actions[act]) { SECTIONS[sec].actions[act](G, view, ...args); save(); }
+    else if (sec === 'restaurant' && ACTIONS[act]) { ACTIONS[act](G, b, ...args); save(); if (act === 'buyBranch') view = G.branches.length - 1; }
     shopDirty = true;
     render();
   });
 
   function render() {
-    renderTop(); renderStreet(); renderFloor(); renderFeed();
+    renderTop();
+    if (sec === 'restaurant') { renderStreet(); renderFloor(); renderFeed(); }
+    else { const H = mkH(); $('street').innerHTML = UI().street(G, view, H); $('floor').className = ''; $('floor').innerHTML = UI().floor(G, view, H); $('feed').innerHTML = UI().feed(G, view, H); }
     if (shopDirty) renderShop();
     updateAffordable();
   }
