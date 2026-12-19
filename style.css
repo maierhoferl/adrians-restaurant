@@ -376,3 +376,18 @@ aside { position: sticky; top: 70px; max-height: calc(100vh - 86px); display: fl
 
 .mk-map { display: block; width: 100%; height: auto; margin-bottom: 10px; }
 .mk-mapbox { background: #eef7e6; }
+
+/* Laden-Gimmicks */
+.mk-lane { position: relative; }
+.mk-coin { position: absolute; top: 6px; font-style: normal; font-size: 1.1rem; animation: mk-coin 1.6s ease-out forwards; pointer-events: none; }
+@keyframes mk-coin { 0% { transform: translateY(0) scale(.6); opacity: 1; } 70% { opacity: 1; } 100% { transform: translateY(-46px) rotate(360deg) scale(1); opacity: 0; } }
+.mk-beep { position: absolute; left: 64px; top: -8px; font-style: normal; font-weight: 700; color: var(--good); background: #fff; border-radius: 8px; padding: 0 6px; box-shadow: 0 1px 3px #0003; }
+.mk-tear { font-style: normal; font-size: 1.4rem; animation: mk-tear 1.5s ease-in forwards; }
+@keyframes mk-tear { to { transform: translate(-30px, 10px); opacity: 0; } }
+.mk-kid { animation: mk-hop .35s ease-in-out infinite alternate !important; }
+@keyframes mk-hop { to { transform: translateY(-6px); } }
+.mk-mapbox { position: relative; }
+.mk-toot { position: absolute; right: 18px; top: 12px; font-style: normal; font-weight: 700; background: #fff3bf; border: 2px solid #f08c00; border-radius: 12px; padding: 2px 10px; animation: mk-pay .3s ease-in-out infinite alternate; }
+#street .pigeon { animation: s-pigeon 30s linear infinite; }
+@keyframes s-pigeon { 0% { transform: translate(0, 0); } 40% { transform: translate(380px, 0); } 45% { transform: translate(400px, -8px); } 60%, 100% { transform: translate(900px, -200px); } }
+@media (prefers-reduced-motion: reduce) { .mk-coin, .mk-tear, .mk-kid, .mk-toot { animation: none !important; } }

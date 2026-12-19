@@ -170,7 +170,7 @@ S.SHOP.actions.buyLager(gt, 0); assert.strictEqual(sg.lager, null); // braucht 2
 S.SHOP.actions.buyStore(gt, 0, '1'); S.SHOP.actions.buyLager(gt, 0); S.SHOP.actions.buyTruck(gt, 0);
 assert.ok(sg.lager && sg.trucks === 1);
 const mBefore = sg.money; S.SHOP.actions.order(gt, 0, 'apfel:normal', '20', 'lager');
-assert.ok(Math.abs(mBefore - sg.money - 20 * 0.5 * 0.85) < 1e-9); // Lager kauft 15 % billiger
+assert.ok(Math.abs(mBefore - sg.money - 20 * S.skuInfo('apfel:normal').buy * 0.85) < 1e-9); // Lager kauft 15 % billiger
 runDay(gt); assert.strictEqual(sg.lager.stock['apfel:normal'], 20);
 S.SHOP.actions.ship(gt, 1, 1, 'apfel:normal', '10'); assert.strictEqual(sg.trips.length, 1); assert.strictEqual(sg.lager.stock['apfel:normal'], 10);
 S.SHOP.actions.ship(gt, 1, 1, 'apfel:normal', '10'); assert.strictEqual(sg.trips.length, 1); // nur 1 LKW
@@ -206,4 +206,29 @@ for (let day = 1; day <= 30; day++) {
 }
 function step() { R.step(game); }
 assert.ok(game.day === 31);
+console.log('OK');
+
+// Laden-Bot: räumt morgens ein, bestellt nach, baut aus
+const gb2 = R.newGame(); gb2.sections.shop = S.SHOP.create(gb2);
+const L = gb2.sections.shop, LA = S.SHOP.actions, st0 = () => L.stores[0];
+const shopPlan = [
+  () => LA.setShelf(gb2, 0, st0().shelves.length, 'karotte:normal'), () => LA.buyCat(gb2, 0, 'brot'), () => LA.upgrade(gb2, 0),
+  () => LA.setShelf(gb2, 0, st0().shelves.length, 'brot:normal'), () => LA.setShelf(gb2, 0, st0().shelves.length, 'saft:normal'),
+  () => LA.hire(gb2, 0, 'kassierer'), () => LA.buyExtra(gb2, 0, 'auto'), () => LA.buyCat(gb2, 0, 'suess'),
+  () => LA.setShelf(gb2, 0, st0().shelves.length, 'schoko:normal'), () => LA.buyExtra(gb2, 0, 'kuehl'), () => LA.buyCat(gb2, 0, 'milch'),
+  () => LA.setShelf(gb2, 0, st0().shelves.length, 'milch:normal'),
+];
+let sp = 0;
+for (let day = 1; day <= 30; day++) {
+  if (L.money < 80) R.transfer(gb2, 'restaurant', 'shop', 150); // Kind bucht um, wenn die Laden-Kasse knapp wird
+  for (const x of st0().shelves) { if (S.spoiled(x)) LA.clearShelf(gb2, 0, st0().shelves.indexOf(x)); }
+  st0().shelves.forEach((x, i) => { LA.fill(gb2, 0, i); if (st0().extras.auto) LA.setAuto(gb2, 0, x.sku, '40'); else LA.order(gb2, 0, x.sku, 'fill'); });
+  for (let k = 0; k < 2; k++) { while (gb2.t < R.OPEN + 300 * (k + 1) && !gb2.summary) R.step(gb2); st0().shelves.forEach((x, i) => LA.fill(gb2, 0, i)); } // mittags nachräumen
+  const sd = runDay(gb2), b0 = sd.sections.shop, tt = st0();
+  console.log(`Laden Tag ${String(sd.day).padStart(2)} | Umsatz ${b0.revenue.toFixed(0).padStart(5)} Gewinn ${b0.profit.toFixed(0).padStart(5)} | Ruf ${(tt.rep * 100).toFixed(0)}% | Kasse ${L.money.toFixed(0)} | ${S.SHOP_LEVELS[tt.level].name}`);
+  for (let tries = 0; tries < 3 && sp < shopPlan.length; tries++) {
+    const before = JSON.stringify(L); shopPlan[sp](); if (before !== JSON.stringify(L)) sp++; else break;
+  }
+}
+assert.strictEqual(gb2.day, 31); assert.ok(L.money > 0);
 console.log('OK');

@@ -5,7 +5,8 @@
   const { SECTIONS, addMoney, taxOf, rnd, rint, pick, LAST_IN, SITES, CULTURES, LEVELS } = R;
 
   // ---------- Daten ----------
-  const SHELF_CAP = 20, SPOIL = true;
+  const SHELF_CAP = 30, SPOIL = true;
+  const BUY_FACTOR = 0.8; // Balance: Großhandelspreise insgesamt
   const CATS = {
     obst: { name: 'Obst & Gemüse', emoji: '🥦', cost: 0 },
     getraenke: { name: 'Getränke', emoji: '🧃', cost: 0 },
@@ -67,13 +68,13 @@
   const ORIGIN_MULT = 1.2;
   const SHOP_LEVELS = [
     { name: 'Kiosk', emoji: '🏪', slots: 4, kassen: 1, rent: 10, pull: 1, cost: 0 },
-    { name: 'kleiner Laden', emoji: '🏬', slots: 8, kassen: 2, rent: 25, pull: 1.6, cost: 600 },
+    { name: 'kleiner Laden', emoji: '🏬', slots: 8, kassen: 2, rent: 25, pull: 1.6, cost: 450 },
     { name: 'Supermarkt', emoji: '🛒', slots: 14, kassen: 3, rent: 60, pull: 2.6, cost: 3000 },
     { name: 'Großmarkt', emoji: '🏢', slots: 20, kassen: 4, rent: 120, pull: 3.8, cost: 12000 },
   ];
   // Kunden pro Stunde: Spitze morgens und am späten Nachmittag
   const SHOP_CURVE = { 10: 1.3, 11: 1.2, 12: 0.9, 13: 0.7, 14: 0.6, 15: 0.8, 16: 1.3, 17: 1.6, 18: 1.4, 19: 0.9, 20: 0.5 };
-  const BASE_ARRIVAL = 0.08;
+  const BASE_ARRIVAL = 0.16;
   const SHOP_STAFF = {
     kassierer: { name: 'Kassierer', emoji: '🧑‍💼', wage: 30 },
     auffueller: { name: 'Regalauffüller', emoji: '📦', wage: 25 },
@@ -110,7 +111,7 @@
     if (!origin && !g.vars.includes(v)) return null;
     const mult = origin ? ORIGIN_MULT : VARIANTS[v].mult;
     const tag = origin ? `aus ${origin.flag}` : VARIANTS[v].name ? `${VARIANTS[v].emoji} ${VARIANTS[v].name}` : '';
-    return { good: g, variant: v, name: g.name + (tag ? ' ' + tag : ''), tag, emoji: g.emoji, buy: g.buy * mult, price: g.price * mult };
+    return { good: g, variant: v, name: g.name + (tag ? ' ' + tag : ''), tag, emoji: g.emoji, buy: g.buy * mult * BUY_FACTOR, price: g.price * mult };
   }
   const skusOfGood = g => [...g.vars, ...(g.from || [])].map(v => g.id + ':' + v);
   const skusOf = shop => GOODS.filter(g => shop.cats[g.cat]).flatMap(skusOfGood);
@@ -453,6 +454,12 @@
   // =====================================================================
   if (typeof document === 'undefined') return;
 
+  // Effekte (nur Optik): Simulation meldet Ereignisse, die Darstellung zeigt sie ein paar Sekunden lang.
+  // Animationen bekommen eine negative Verzögerung = Alter, damit das 250-ms-Neuzeichnen sie nicht neu startet.
+  const fx = [];
+  SHOP.onFx = (kind, si) => { fx.push({ kind, si, at: performance.now() }); if (fx.length > 30) fx.shift(); };
+  const recentFx = (si, kind, ms = 1600) => fx.filter(f => f.si === si && f.kind === kind && performance.now() - f.at < ms);
+  const age = f => `animation-delay:-${((performance.now() - f.at) / 1000).toFixed(2)}s`;
   const ADDR = site => ADDRESS[site].replace(/\d+$/, n => +n + 2);
   const mood = h => h >= 90 ? '😍' : h >= 70 ? '😊' : h >= 50 ? '🙂' : h >= 30 ? '😐' : '😞';
   const avgMood = st => st.today.happyN ? st.today.happySum / st.today.happyN : null;
@@ -500,6 +507,12 @@
     st.customers.filter(c => c.state === 'queue').slice(0, 4).forEach((c, i) => { s += k.T(560 + i * 24, 242, 20, c.people); });
     if (view === 0 && shop.boxes > 0) s += Array.from({ length: Math.min(shop.boxes, 6) }, (_, i) => k.R(612 + (i % 3) * 20, 222 - Math.floor(i / 3) * 16, 18, 15, '#c08552', 'rx="1" stroke="#8d5a2b"')).join('')
       + T(670, 236, 14, '🍽️');
+    if (shop.cats.brot) s += `<g ${anim('pigeon')}>${T(-40, 238, 18, '🕊️')}${T(-28, 244, 10, '🥖')}</g>`; // Taube klaut ein Brötchen
+    if (st.extras.ofen) s += [0, 1.5, 3].map(d => `<circle cx="${st.level === 0 ? 470 : 520}" cy="${st.level === 0 ? 112 : 90}" r="6" fill="#f8f9fa" ${anim('smoke', d)}/>`).join('');
+    if (Object.entries(shop.prices).some(([sku, lv]) => lv === 0 && st.shelves.some(x => x.sku === sku && x.n > 0)))
+      { const x = [522, 566, 606, 606][st.level]; // Aufsteller neben dem Eingang
+        s += `<g ${anim('blink')}>${k.R(x, 196, 60, 22, '#ffe066', 'rx="4" stroke="#e03131" stroke-width="2"')}${T(x + 30, 212, 11, 'ANGEBOT!', 'text-anchor="middle" fill="#e03131" font-weight="700"')}</g>`; }
+    if (st.extras.wagen && Math.floor(game.t / 40) % 6 === 0) s += `<text x="700" y="240" font-size="22" transform="rotate(75 712 232)">🛒</text>`; // umgekippter Einkaufswagen
     if (st.today.revenue > 0) s += `<g ${anim('walk', 5)}>${T(830, 243, 20, '🛍️')}</g>`;
     if (st.today.delivered && game.t < R.OPEN + 45) s += `<g ${anim('truckIn')}>${T(600, 300, 44, '🚚')}</g>`;
     s += sceneStreetLife(st.site, game) + sceneFront(game);
@@ -537,16 +550,19 @@
     const kass = st.staff.filter(w => w.role === 'kassierer').length;
     const lanes = Array.from({ length: lv.kassen }, (_, i) => {
       const l = st.lanes[i], on = i < Math.max(1, kass);
-      return `<div class="mk-lane ${on ? '' : 'off'}"><span class="mk-reg">🧾<b>${on ? (kass ? '🧑‍💼' : '🧑') : '💤'}</b></span>
+      const coins = i === 0 ? recentFx(view, 'pay').slice(-4).map((f, j) => `<i class="mk-coin" style="${age(f)};left:${30 + j * 14}px">🪙</i>`).join('') + (recentFx(view, 'pay', 700).length ? '<i class="mk-beep">Piep!</i>' : '') : '';
+      return `<div class="mk-lane ${on ? '' : 'off'}">${coins}<span class="mk-reg">🧾<b>${on ? (kass ? '🧑‍💼' : '🧑') : '💤'}</b></span>
         <div class="mk-q">${on ? (l?.q || []).slice(0, 6).map((c, j) => `<span class="${j ? '' : 'pay'}" title="${c.basket.length} Sachen im Korb">${c.people}<small>🧺${c.basket.length}</small></span>`).join('') || '<em>frei</em>' : '<em>zu – kein Kassierer</em>'}</div></div>`;
     }).join('');
     const shopping = st.customers.filter(c => c.state === 'shopping').slice(0, 10)
       .map(c => `<span class="mk-c" title="${H.esc(c.wishes.map(w => wishLabel(w).text).join(', '))}"><i>💭${wishLabel(c.wishes[0]).icon}</i>${c.people}</span>`).join('');
+    const candy = shop.cats.suess && st.shelves.some(x => x.n > 0 && skuInfo(x.sku).good.cat === 'suess') ? '<span class="mk-c mk-kid" title="Darf ich? Bitte bitte!"><i>🍭❓</i>🧒</span>' : '';
+    const tears = recentFx(view, 'sad', 1500).slice(-3).map(f => `<i class="mk-tear" style="${age(f)}">😢</i>`).join('');
     return `<div class="tip"><span class="big">🧑‍💼</span><p><b>Adrian sagt:</b> ${advice(shop, st)}</p></div>
       <div class="area mk-room lv${st.level}"><h3>${lv.emoji} ${lv.name} <small>· ${st.shelves.length} von ${lv.slots} Regalen</small></h3>
         <div class="mk-shelves">${st.shelves.map(shelf).join('')}${free}</div>
-        <div class="mk-aisle">${shopping || '<em>Gerade keine Kunden im Laden …</em>'}</div></div>
-      ${shop.lager ? `<div class="area mk-mapbox"><h3>🗺️ Lieferkarte <small>· ${shop.trips.length ? `${shop.trips.length} 🚚 unterwegs` : 'alle LKWs im Lager'}</small></h3>${lagerMap(shop, game)}</div>` : ''}
+        <div class="mk-aisle">${tears}${candy}${shopping || (candy ? '' : '<em>Gerade keine Kunden im Laden …</em>')}</div></div>
+      ${shop.lager ? `<div class="area mk-mapbox"><h3>🗺️ Lieferkarte <small>· ${shop.trips.length ? `${shop.trips.length} 🚚 unterwegs` : 'alle LKWs im Lager'}</small></h3>${lagerMap(shop, game)}${recentFx(view, 'arrive', 2500).length ? '<i class="mk-toot">🎺 Tüt-tüt! Lieferung da!</i>' : ''}</div>` : ''}
       <div class="area mk-checkout"><h3>🧾 Kasse <small>· ${kass ? `${kass} Kassierer` : 'du kassierst selbst (langsam)'}</small></h3>${lanes}</div>`;
   }
   function feed(game, view, H) {

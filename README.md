@@ -26,3 +26,17 @@ Ordner `cloud/`: Pages Function `POST /api/{create,login,save}`, Daten in Cloudf
 Code wird serverseitig geprüft (gesalzener SHA-256), nach 5 Fehlversuchen 15 Min. gesperrt. Namen sind weltweit eindeutig.
 Spielstand: lokal pro Kind + Cloud (jeden Spielabend, beim Verlassen, beim Abmelden); beim Anmelden gewinnt der neuere.
 Deploy: `cd cloud && npx wrangler pages deploy --branch main`
+
+## 🛒 Laden (Adrians Markt)
+Zweiter Spielbereich mit eigener Kasse. Wird am Abend von Tag 5 freigeschaltet (oder sobald das Restaurant 1.000 € hat):
+ein geschenkter Kiosk mit 100 € und etwas Obst und Wasser. Oben wechselt man per Reiter zwischen 🍽️ und 🛒;
+💸 bucht Geld zwischen den Kassen um.
+
+- Kunden kommen mit Wünschen (Ware, Variante wie 🌱 Bio oder Herkunft 🇮🇹, oder eine Warengruppe), nehmen Ware aus dem Regal und zahlen an der Kasse.
+- Nachschub beim Großhändler (kommt am nächsten Morgen in den Vorrat), Regal antippen = einräumen. Ab „kleiner Laden“ gibt es 🤖 Auto-Bestellung.
+- Ausbau: Kiosk → kleiner Laden → Supermarkt → Großmarkt; Warengruppen, Ausstattung (Kühlregal, Tiefkühltruhe …), Personal. Frische Ware verdirbt (`SPOIL` in `shop.js`).
+- 🍽️ Großkunde: Zutaten-Kisten machen die Restaurant-Zutaten 20 % billiger, das Geld geht an den Laden.
+- Ab 2 Läden: 🏭 Lager (15 % billiger einkaufen) und 🚚 LKWs mit Lieferkarte und Daueraufträgen.
+
+Balancing: Konstanten oben in `shop.js` (`BASE_ARRIVAL`, `BUY_FACTOR`, `SHELF_CAP`, `SHOP_LEVELS`, `EXTRAS`, `BOX_VALUE` …).
+Neue Spielbereiche: Objekt in `SECTIONS` registrieren (siehe Kopf von `shop.js` und `SECTIONS` in `game.js`).
