@@ -115,6 +115,30 @@ let guard = 0; while (!gh.summary && guard++ < 2000) R.step(gh); assert.ok(gh.su
 const gu = R.newGame(); for (let d = 0; d < 4; d++) runDay(gu); assert.ok(!gu.sections.shop);
 gu.money = 0; runDay(gu); assert.ok(gu.sections.shop);
 
+// Laden: Ausbau, Kategorien, Auto-Bestellung, Verderben, Personal
+const gx = R.newGame(); gx.sections.shop = S.SHOP.create(gx); const sx = gx.sections.shop, tx = sx.stores[0]; sx.money = 1e6;
+S.SHOP.actions.buyCat(gx, 0, 'milch'); assert.ok(!sx.cats.milch); // braucht Kühlregal
+S.SHOP.actions.buyExtra(gx, 0, 'kuehl'); S.SHOP.actions.buyCat(gx, 0, 'milch'); assert.ok(sx.cats.milch && tx.extras.kuehl);
+S.SHOP.actions.buyExtra(gx, 0, 'auto'); assert.ok(!tx.extras.auto); // erst ab Stufe 1
+S.SHOP.actions.upgrade(gx, 0); assert.strictEqual(tx.level, 1); S.SHOP.actions.buyExtra(gx, 0, 'auto'); assert.ok(tx.extras.auto);
+for (let i = 0; i < 9; i++) S.SHOP.actions.upgrade(gx, 0); assert.strictEqual(tx.level, 3); // nie über Großmarkt
+S.SHOP.actions.setAuto(gx, 0, 'apfel:normal', '40'); runDay(gx);
+assert.ok((tx.stock['apfel:normal'] || 0) + S.onShelves(tx, 'apfel:normal') >= 30);
+S.SHOP.actions.setAuto(gx, 0, 'apfel:normal', '0'); assert.ok(!tx.auto['apfel:normal']);
+// Verderben: kostet Ruf, bis das Regal geräumt ist
+tx.shelves[0] = { sku: 'banane:normal', n: 5, age: 99 }; assert.ok(S.spoiled(tx.shelves[0]));
+tx.rep = 0.6; const rep0 = tx.rep; S.SHOP.endDay(gx); assert.ok(Math.abs(tx.rep - (rep0 - 0.03)) < 1e-9);
+S.SHOP.actions.fill(gx, 0, '0'); assert.strictEqual(tx.shelves[0].n, 5); // verdorben: nicht auffüllbar
+S.SHOP.actions.clearShelf(gx, 0, '0'); assert.ok(!tx.shelves.some(S.spoiled));
+const fresh = { sku: 'banane:normal', n: 5, age: 0 }; tx.shelves[0] = fresh; S.SHOP.endDay(gx); assert.strictEqual(fresh.age, 1);
+// Auffüller räumt aus dem Vorrat nach
+S.SHOP.actions.hire(gx, 0, 'auffueller'); tx.shelves[1] = { sku: 'apfel:normal', n: 0, age: 0 }; tx.stock['apfel:normal'] = 30;
+for (let i = 0; i < 5; i++) R.step(gx); assert.ok(tx.shelves[1].n > 0);
+S.SHOP.actions.fire(gx, 0, 'auffueller'); assert.ok(!tx.staff.length);
+// Zufriedenheit wird mitgezählt
+const gq = R.newGame(); gq.sections.shop = S.SHOP.create(gq); for (let i = 0; i < 300; i++) R.step(gq);
+assert.ok(gq.sections.shop.stores[0].today.happyN > 0 && gq.sections.shop.stores[0].today.happyN === gq.sections.shop.stores[0].today.customers);
+
 // Bot spielt: kauft der Reihe nach, was er sich leisten kann
 const game = R.newGame();
 const A = R.ACTIONS, b = () => game.branches[0];

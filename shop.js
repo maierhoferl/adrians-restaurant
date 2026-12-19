@@ -79,6 +79,18 @@
     auffueller: { name: 'Regalauffüller', emoji: '📦', wage: 25 },
     fahrer: { name: 'Fahrer', emoji: '🚚', wage: 40 },
   };
+  const EXTRAS = {
+    kuehl: { name: 'Kühlregal', emoji: '🧊', cost: 400, rent: 3, text: 'Für Milch, Käse und Wurst' },
+    truhe: { name: 'Tiefkühltruhe', emoji: '❄️', cost: 700, rent: 5, text: 'Für Eis, Pizza und Fischstäbchen' },
+    wagen: { name: 'Einkaufswagen', emoji: '🛒', cost: 300, text: 'Kunden kaufen mehr auf einmal' },
+    ofen: { name: 'Backofen', emoji: '🥖', cost: 900, rent: 5, text: 'Frisches Brot duftet: +10 % Kunden' },
+    spielecke: { name: 'Kinder-Spielecke', emoji: '🧸', cost: 600, text: 'Kinder sind zufriedener' },
+    pfand: { name: 'Pfandautomat', emoji: '♻️', cost: 500, text: 'Gut für die Umwelt: der Ruf steigt jeden Tag ein bisschen' },
+    auto: { name: 'Auto-Bestellung', emoji: '🤖', cost: 800, needsLevel: 1, text: 'Bestellt jeden Abend selbst nach' },
+    parkplatz: { name: 'Parkplatz', emoji: '🅿️', cost: 2500, rent: 15, needsLevel: 2, text: '+15 % Kunden' },
+    prospekt: { name: 'Prospekte', emoji: '📰', cost: 0, daily: 15, toggle: true, text: '+20 % Kunden · 15 € pro Tag' },
+  };
+  const KIDS = new Set(['🧒', '👧', '👦']);
   const PEOPLE = ['👩', '👨', '🧓', '👵', '👴', '🧒', '👧', '👦', '🧑', '👩‍🦱', '👨‍🦰', '👱‍♀️'];
 
   // SKU = "<ware>:<variante>", Variante ist normal/bio/billig/marke oder ein Land aus CULTURES.
@@ -184,8 +196,9 @@
     return st.lanes.slice(0, n).map(l => Object.assign(l, { speed: k ? 2 : 3 }));
   }
 
-  function happinessOf(c, paid) {
+  function happinessOf(st, c, paid) {
     const ws = c.wishes.map(w => ({ ...wishLabel(w), ok: !!w.ok }));
+    if (KIDS.has(c.people)) ws.push({ icon: '🧸', text: 'Spielecke für Kinder', ok: !!st.extras.spielecke });
     ws.push({ icon: '⏱️', text: 'Schnell an der Kasse', ok: paid && c.wait <= c.patience });
     if (c.basket.length) {
       const avg = c.basket.reduce((a, b) => a + b.price / skuInfo(b.sku).price, 0) / c.basket.length;
@@ -197,11 +210,12 @@
     st.customers = st.customers.filter(x => x !== c);
     for (const l of st.lanes) l.q = l.q.filter(x => x !== c);
     if (!paid) for (const b of c.basket) { const s = st.shelves.find(x => x.sku === b.sku); if (s) s.n++; else st.stock[b.sku] = (st.stock[b.sku] || 0) + 1; }
-    const { ws, h } = happinessOf(c, paid);
+    const { ws, h } = happinessOf(st, c, paid);
     const bill = paid ? Math.round(c.basket.reduce((a, b) => a + b.price, 0) * 10) / 10 : 0;
     if (paid) { addMoney(SHOP_GAME, 'shop', bill); st.today.revenue += bill; SHOP.onFx?.('pay', shop.stores.indexOf(st)); } else { st.today.sad++; SHOP.onFx?.('sad', shop.stores.indexOf(st)); }
     st.today.customers++;
-    st.rep += (h / 100 - st.rep) * 0.04; st.today.happySum += h; st.today.happyN++;
+    // ponytail: viele Kunden pro Tag → kleinerer Schritt als im Restaurant (0.04)
+    st.rep += (h / 100 - st.rep) * 0.015; st.today.happySum += h; st.today.happyN++;
     const miss = ws.find(w => !w.ok);
     const text = !paid && !c.basket.length ? `Keine ${miss ? miss.text : 'Ware'} da! 😞` : !paid ? 'Die Schlange war viel zu lang! 😤'
       : h >= 90 ? 'Alles gefunden! 😍' : h >= 70 ? 'Prima Laden!' : h >= 50 ? 'Ganz okay.' : `Schade, ${miss.text} fehlte.`;
@@ -212,6 +226,11 @@
 
   function stepStore(shop, st, game) {
     if (game.t < LAST_IN) arrive(shop, st, game);
+    // Jeder Auffüller räumt pro Minute ein fast leeres Regal aus dem Vorrat nach
+    for (const w of st.staff) if (w.role === 'auffueller') {
+      const i = st.shelves.findIndex(x => x.n < 5 && !spoiled(x) && st.stock[x.sku] > 0);
+      if (i >= 0) fillShelf(st, i);
+    }
     for (const c of [...st.customers]) if (c.state === 'shopping' && --c.t <= 0) shopFor(shop, st, c);
     for (const l of activeLanes(st)) {
       for (const c of l.q.slice(1)) if (++c.wait > c.patience) leave(shop, st, c, false);
@@ -226,11 +245,21 @@
   function endDay(game) {
     const shop = S(game);
     SHOP_GAME = game;
-    let revenue = 0, buy = 0, rent = 0, wages = 0, missing = {};
+    let revenue = 0, buy = 0, rent = 0, wages = 0, missing = {}, spoil = 0;
     for (const st of shop.stores) {
       for (const c of [...st.customers]) { st.customers = st.customers.filter(x => x !== c); }
       revenue += st.today.revenue; buy += st.today.buy;
-      rent += Math.round(level(st).rent * lageOf(st));
+      rent += Math.round((level(st).rent + Object.keys(st.extras).reduce((a, k) => a + (EXTRAS[k].rent || 0) + (EXTRAS[k].daily || 0), 0)) * lageOf(st));
+      for (const x of st.shelves) {
+        if (spoiled(x)) { st.rep -= 0.03; spoil++; }
+        if (skuInfo(x.sku).good.fresh && x.n) x.age++;
+      }
+      if (st.extras.pfand) st.rep += 0.01;
+      st.rep = Math.min(1, Math.max(0, st.rep));
+      if (st.extras.auto) for (const [sku, min] of Object.entries(st.auto)) {
+        const want = min - (st.stock[sku] || 0) - onShelves(st, sku) - onOrder(st, sku), cost = Math.round(skuInfo(sku).buy * want * 100) / 100;
+        if (want > 0 && spend(shop, cost)) { st.orders.push({ sku, n: want }); buy += cost; }
+      }
       wages += st.staff.reduce((a, w) => a + SHOP_STAFF[w.role].wage, 0);
       for (const [c, n] of Object.entries(st.today.missing)) missing[c] = (missing[c] || 0) + n;
       for (const o of st.orders) st.stock[o.sku] = (st.stock[o.sku] || 0) + o.n;
@@ -243,10 +272,20 @@
     shop.money -= rent + wages + tax;
     const top = Object.entries(missing).sort((a, b) => b[1] - a[1])[0];
     return { title: 'Adrians Markt', revenue, costs: [['📦 Einkauf', buy], ['🏠 Miete & Strom', rent], ['👥 Löhne', wages]], tax, profit: before - tax,
-      notes: top && top[1] >= 3 ? [`💡 ${top[1]} Kunden wollten ${CATS[top[0]].emoji} ${CATS[top[0]].name} – das hast du noch nicht!`] : [] };
+      notes: [top && top[1] >= 3 ? `💡 ${top[1]} Kunden wollten ${CATS[top[0]].emoji} ${CATS[top[0]].name} – das hast du noch nicht!` : '',
+        spoil ? `🪰 ${spoil} ${spoil === 1 ? 'Regal ist' : 'Regale sind'} verdorben – das kostet Ruf! Räum sie leer.` : ''].filter(Boolean) };
   }
 
   // ---------- Aktionen ----------
+  function fillShelf(st, i) {
+    const s = st.shelves[i];
+    if (!s || spoiled(s)) return;
+    const n = Math.min(SHELF_CAP - s.n, st.stock[s.sku] || 0);
+    if (n <= 0) return;
+    if (!s.n) s.age = 0; // ponytail: Alter pro Regal, nicht pro Stück – frisch nachgefüllt zählt erst, wenn es leer war
+    s.n += n; st.stock[s.sku] -= n;
+    if (!st.stock[s.sku]) delete st.stock[s.sku];
+  }
   const spend = (shop, cost) => { if (shop.money < cost) return false; shop.money -= cost; return true; };
   const ACTIONS = {
     order(game, view, sku, n) {
@@ -258,14 +297,28 @@
       if (!spend(shop, cost)) return;
       st.orders.push({ sku, n: want }); st.today.buy += cost;
     },
-    fill(game, view, i) {
-      const st = S(game).stores[view], s = st?.shelves[+i];
-      if (!s || spoiled(s)) return;
-      const n = Math.min(SHELF_CAP - s.n, st.stock[s.sku] || 0);
-      if (n <= 0) return;
-      if (!s.n) s.age = 0; // ponytail: Alter pro Regal, nicht pro Stück – frisch nachgefüllt zählt erst, wenn es leer war
-      s.n += n; st.stock[s.sku] -= n;
-      if (!st.stock[s.sku]) delete st.stock[s.sku];
+    fill(game, view, i) { const st = S(game).stores[view]; if (st) fillShelf(st, +i); },
+    buyCat(game, view, c) {
+      const shop = S(game), st = shop.stores[view], cat = CATS[c];
+      if (!cat || shop.cats[c] || (cat.req && !st?.extras[cat.req])) return;
+      if (spend(shop, cat.cost)) shop.cats[c] = true;
+    },
+    buyExtra(game, view, id) {
+      const shop = S(game), st = shop.stores[view], e = EXTRAS[id];
+      if (!st || !e || st.extras[id] || e.toggle || st.level < (e.needsLevel || 0)) return;
+      if (spend(shop, Math.round(e.cost * lageOf(st)))) st.extras[id] = true;
+    },
+    toggleExtra(game, view, id) { const st = S(game).stores[view]; if (st && EXTRAS[id]?.toggle) { if (st.extras[id]) delete st.extras[id]; else st.extras[id] = true; } },
+    upgrade(game, view) {
+      const shop = S(game), st = shop.stores[view], next = st && SHOP_LEVELS[st.level + 1];
+      if (next && spend(shop, Math.round(next.cost * lageOf(st)))) st.level++;
+    },
+    hire(game, view, role) { const shop = S(game), st = shop.stores[view]; if (st && SHOP_STAFF[role] && spend(shop, SHOP_STAFF[role].wage)) st.staff.push({ role }); },
+    fire(game, view, role) { const st = S(game).stores[view], i = st ? st.staff.findIndex(w => w.role === role) : -1; if (i >= 0) st.staff.splice(i, 1); },
+    setAuto(game, view, sku, min) {
+      const shop = S(game), st = shop.stores[view];
+      if (!st?.extras.auto || !owned(shop, sku)) return;
+      if (+min > 0) st.auto[sku] = +min; else delete st.auto[sku];
     },
     setShelf(game, view, i, sku) {
       const shop = S(game), st = shop.stores[view];
@@ -296,7 +349,7 @@
   };
   SECTIONS.shop = SHOP;
 
-  const API = { SHOP, newShop, newStore, skuInfo, skusOf, skusOfGood, GOODS, GOOD, CATS, VARIANTS, SHOP_LEVELS, SHOP_STAFF, SHELF_CAP, spoiled, sellPrice, onShelves, onOrder, wishLabel };
+  const API = { EXTRAS, SHOP, newShop, newStore, skuInfo, skusOf, skusOfGood, GOODS, GOOD, CATS, VARIANTS, SHOP_LEVELS, SHOP_STAFF, SHELF_CAP, spoiled, sellPrice, onShelves, onOrder, wishLabel };
   if (typeof module !== 'undefined') module.exports = API;
 
   // =====================================================================
@@ -338,8 +391,7 @@
       s += R(x0, y0, w, 205 - y0, '#f1f3f5') + R(x0 - 6, y0 - 6, w + 12, 10, '#adb5bd') + R(x0, 196, w, 9, '#868e96')
         + R(x0, y0 + 8, w, 34, '#fff') + sign(400 - 130, y0 + 10, 260, 30, 19) + R(x0, y0 + 42, w, 6, '#2f9e44');
       for (let x = x0 + 12; x < x0 + w - 60; x += 70) if (Math.abs(x + 30 - 400) > 50) s += pane(x, y0 + 60, 58, 196 - y0 - 66);
-      s += R(354, 136, 92, 69, '#868e96') + `<g ${anim('doorL')}>${R(358, 140, 42, 65, dark ? '#ffe9a8' : '#bfe1f5', 'opacity=".9"')}</g><g ${anim('doorR')}>${R(400, 140, 42, 65, dark ? '#ffe9a8' : '#bfe1f5', 'opacity=".9"')}</g>`
-        + T(400, 134, 9, '⬅ AUTOMATIK ➡', 'text-anchor="middle" fill="#495057" font-weight="700"');
+      s += R(354, 136, 92, 69, '#868e96') + `<g ${anim('doorL')}>${R(358, 140, 42, 65, dark ? '#ffe9a8' : '#bfe1f5', 'opacity=".9"')}</g><g ${anim('doorR')}>${R(400, 140, 42, 65, dark ? '#ffe9a8' : '#bfe1f5', 'opacity=".9"')}</g>`;
       s += Array.from({ length: lv === 2 ? 3 : 6 }, (_, i) => T(x0 + w - 30 - i * 13, 236, 22, '🛒')).join('');
       if (lv === 3) s += R(20, 210, 120, 34, '#6c757d') + [30, 60, 90].map(x => R(x, 210, 2, 34, '#fff')).join('') + T(28, 240, 22, '🚙') + T(88, 240, 22, '🚗');
     }
@@ -382,7 +434,8 @@
         <div class="mk-goods">${info.emoji.repeat(Math.min(x.n, 5)) || '&nbsp;'}</div>${x.n ? '' : '<i class="mk-stamp">AUSVERKAUFT!</i>'}${bad ? '<i class="mk-flies">🪰</i>' : ''}
         <div class="mk-tag"><span>${info.emoji} ${H.esc(info.name)}</span><b>${H.fmt(sellPrice(shop, x.sku))}</b></div>${H.bar(p, p > 40 ? 'var(--good)' : p > 0 ? 'var(--warn)' : 'var(--bad)')}</button>`;
     };
-    const free = Array.from({ length: lv.slots - st.shelves.length }, () => '<div class="mk-shelf free">➕ freies Regal<small>bei 📦 Waren belegen</small></div>').join('');
+    const nFree = lv.slots - st.shelves.length;
+    const free = nFree ? `<div class="mk-shelf free">➕ ${nFree === 1 ? 'freies Regal' : nFree + ' freie Regale'}<small>bei 📦 Waren belegen</small></div>` : '';
     const kass = st.staff.filter(w => w.role === 'kassierer').length;
     const lanes = Array.from({ length: lv.kassen }, (_, i) => {
       const l = st.lanes[i], on = i < Math.max(1, kass);
@@ -443,7 +496,50 @@
     }
     return h;
   }
-  const TABS = { waren: ['📦 Waren', tabWaren], einkauf: ['🚚 Einkauf', tabEinkauf] };
+  function tabAusbau(shop, st, view, H) {
+    const next = SHOP_LEVELS[st.level + 1], k = lageOf(st);
+    let h = `<h3>🏗️ Ausbaustufe</h3><p class="hint">Größer = mehr Regale, mehr Kassen, mehr Kunden – aber mehr Miete.${st.site ? ` In dieser Lage kostet alles ${Math.round((k - 1) * 100)} % mehr.` : ''}</p>`;
+    SHOP_LEVELS.forEach((l, i) => {
+      const right = i <= st.level ? H.done(i === st.level ? 'jetzt' : '✅') : i === st.level + 1 ? H.buy('upgrade', Math.round(next.cost * k), 'Ausbauen') : H.locked('🔒 erst die Stufe davor');
+      h += H.row(l.emoji, l.name, `${l.slots} Regale · ${l.kassen} ${l.kassen === 1 ? 'Kasse' : 'Kassen'} · ${H.fmt(Math.round(l.rent * k))} Miete pro Tag`, right);
+    });
+    h += `<h3>🗂️ Warengruppen</h3><p class="hint">Neue Warengruppen gelten in allen Läden. Manche brauchen erst ein Gerät.</p>`;
+    for (const [c, cat] of Object.entries(CATS)) {
+      const goods = GOODS.filter(g => g.cat === c).map(g => g.emoji).join('');
+      const right = shop.cats[c] ? H.done() : cat.req && !st.extras[cat.req] ? H.locked(`braucht ${EXTRAS[cat.req].emoji} ${EXTRAS[cat.req].name}`) : H.buy('buyCat|' + c, cat.cost, 'Freischalten');
+      h += H.row(cat.emoji, cat.name, goods, right);
+    }
+    h += `<h3>🧰 Ausstattung</h3><p class="hint">Gilt nur für diesen Laden.</p>`;
+    for (const [id, e] of Object.entries(EXTRAS)) {
+      const right = e.toggle ? `<button class="toggle ${st.extras[id] ? 'on' : ''}" data-a="toggleExtra|${id}" ${st.extras[id] ? '' : `data-cost="${e.daily}"`}>${st.extras[id] ? 'AN' : 'AUS'}</button>`
+        : st.extras[id] ? H.done() : st.level < (e.needsLevel || 0) ? H.locked(`🔒 ab ${SHOP_LEVELS[e.needsLevel].name}`) : H.buy('buyExtra|' + id, Math.round(e.cost * k));
+      h += H.row(e.emoji, e.name, e.text + (e.rent ? ` · +${H.fmt(Math.round(e.rent * k))} Strom pro Tag` : ''), right);
+    }
+    if (st.extras.auto) {
+      h += `<h3>🤖 Auto-Bestellung</h3><p class="hint">Jeden Abend bestellt der Laden selbst nach, bis so viele Stück da sind (Vorrat + Regal + unterwegs).</p>`;
+      for (const x of st.shelves) {
+        const i = skuInfo(x.sku), cur = st.auto[x.sku] || 0;
+        h += H.row(i.emoji, H.esc(i.name), cur ? `hält ${cur} Stück da` : 'aus', `<div class="lvs">${[0, 10, 20, 40].map(n => `<button class="lv ${cur === n ? 'on mid' : ''}" data-a="setAuto|${x.sku}|${n}">${n || 'aus'}</button>`).join('')}</div>`);
+      }
+    }
+    return h;
+  }
+  function tabTeam(shop, st, view, H) {
+    let h = `<p class="hint">Ohne Personal kassierst du selbst – das dauert. Kassierer machen mehr Kassen auf, Auffüller räumen Ware aus dem Vorrat ins Regal. Lohn jeden Abend.</p>`;
+    for (const role of ['kassierer', 'auffueller']) {
+      const r = SHOP_STAFF[role], n = st.staff.filter(w => w.role === role).length;
+      const full = role === 'kassierer' && n >= level(st).kassen;
+      h += H.row(r.emoji, `${r.name} (${n})`, `Lohn ${H.fmt(r.wage)} pro Tag${full ? ' · alle Kassen besetzt' : ''}`,
+        `<div class="lvs">${n ? `<button class="lv" data-a="fire|${role}">Entlassen</button>` : ''}${full ? '' : H.buy('hire|' + role, r.wage, 'Einstellen')}</div>`);
+    }
+    const k = lageOf(st), rent = Math.round((level(st).rent + Object.keys(st.extras).reduce((a, x) => a + (EXTRAS[x].rent || 0) + (EXTRAS[x].daily || 0), 0)) * k);
+    const wages = st.staff.reduce((a, w) => a + SHOP_STAFF[w.role].wage, 0);
+    h += `<h3>💸 Kosten pro Tag (dieser Laden)</h3><table class="costs"><tr><td>🏠 Miete, Strom & Prospekte</td><td>${H.fmt(rent)}</td></tr>
+      <tr><td>👥 Löhne</td><td>${H.fmt(wages)}</td></tr><tr><th>Summe</th><th>${H.fmt(rent + wages)}</th></tr></table>
+      <p class="hint">Dazu kommt der Einkauf beim Großhändler.</p>`;
+    return h;
+  }
+  const TABS = { waren: ['📦 Waren', tabWaren], einkauf: ['🚚 Einkauf', tabEinkauf], ausbau: ['🏗️ Ausbau', tabAusbau], team: ['👥 Team', tabTeam] };
 
   SHOP.ui = {
     defaultTab: 'waren',
