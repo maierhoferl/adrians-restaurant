@@ -694,7 +694,7 @@ if (typeof document !== 'undefined') {
       ${b.up.anbau2 ? `<div class="area inside upstairs"><h3>🏢 2. Stock</h3><div class="tables">${tup.map(tableHTML).join('') || '<p class="hint" style="grid-column:1/-1">Noch leer – kauf Tische drinnen (bei Einrichtung). 🪑</p>'}</div></div>` : ''}
       ${b.up.dach ? deck('roof', '🌇 Dachterrasse', troof) : ''}
       ${b.terrace ? deck('terrace', '🌳 Terrasse', tground) : ''}
-      <div class="area team"><h3>👥 Team <small>· 🍳 ${b.kitchen.length} Gerichte warten auf die Küche${b.up.liefer ? ` · 🛵 ${b.today.deliveries} geliefert` : ''}</small></h3>
+      <div class="area team"><h3>👥 Team <small>· 🍳 ${b.kitchen.length} Gerichte warten auf die Küche${b.up.liefer ? ` · 🛵 ${b.today.deliveries} geliefert` : ''}${G.sections.shop && (G.sections.shop.boxes || G.sections.shop.boxLeft > 0) ? ` · 📦 ${G.sections.shop.boxes + (G.sections.shop.boxLeft > 0 ? 1 : 0)} Zutaten-Kisten vom Laden (−20 %)` : ''}</small></h3>
         <div class="workers">${b.staff.map(workerHTML).join('')}</div></div>`;
   }
 

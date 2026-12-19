@@ -90,6 +90,8 @@
     parkplatz: { name: 'Parkplatz', emoji: '🅿️', cost: 2500, rent: 15, needsLevel: 2, text: '+15 % Kunden' },
     prospekt: { name: 'Prospekte', emoji: '📰', cost: 0, daily: 15, toggle: true, text: '+20 % Kunden · 15 € pro Tag' },
   };
+  // Zutaten-Kisten fürs Restaurant: eine Kiste deckt BOX_VALUE € Zutaten und verbraucht BOX_UNITS Stück Lebensmittel aus dem Vorrat.
+  const BOX_VALUE = 30, BOX_UNITS = 3, BOX_DISCOUNT = 0.8;
   const KIDS = new Set(['🧒', '👧', '👦']);
   const PEOPLE = ['👩', '👨', '🧓', '👵', '👴', '🧒', '👧', '👦', '🧑', '👩‍🦱', '👨‍🦰', '👱‍♀️'];
 
@@ -268,12 +270,38 @@
       resetStoreDay(st);
       st.today.delivered = delivered;
     }
+    while (shop.boxes < shop.autoBoxes && packBox(shop));
+    const boxRevenue = shop.boxRevenue || 0; shop.boxRevenue = 0;
+    revenue += boxRevenue;
     const before = revenue - buy - rent - wages, tax = taxOf(before);
     shop.money -= rent + wages + tax;
     const top = Object.entries(missing).sort((a, b) => b[1] - a[1])[0];
     return { title: 'Adrians Markt', revenue, costs: [['📦 Einkauf', buy], ['🏠 Miete & Strom', rent], ['👥 Löhne', wages]], tax, profit: before - tax,
       notes: [top && top[1] >= 3 ? `💡 ${top[1]} Kunden wollten ${CATS[top[0]].emoji} ${CATS[top[0]].name} – das hast du noch nicht!` : '',
+        boxRevenue ? `🍽️ Das Restaurant hat heute für ${Math.round(boxRevenue)} € Zutaten bei dir gekauft.` : '',
         spoil ? `🪰 ${spoil} ${spoil === 1 ? 'Regal ist' : 'Regale sind'} verdorben – das kostet Ruf! Räum sie leer.` : ''].filter(Boolean) };
+  }
+
+  // ---------- Großkunde Restaurant ----------
+  function packBox(shop) {
+    const st = shop.stores[0], food = Object.entries(st.stock).filter(([sku, n]) => n > 0 && skuInfo(sku).good.cat !== 'haushalt');
+    if (food.reduce((a, [, n]) => a + n, 0) < BOX_UNITS) return false;
+    for (let left = BOX_UNITS; left > 0;) { // größte Bestände zuerst
+      const [sku] = Object.entries(st.stock).filter(([k, n]) => n > 0 && skuInfo(k).good.cat !== 'haushalt').sort((a, b) => b[1] - a[1])[0];
+      st.stock[sku]--; left--;
+      if (!st.stock[sku]) delete st.stock[sku];
+    }
+    shop.boxes++;
+    return true;
+  }
+  function supply(game, base) {
+    const shop = S(game);
+    if (shop.boxLeft <= 0) { if (!shop.boxes) return base; shop.boxes--; shop.boxLeft = BOX_VALUE; }
+    const cost = base * BOX_DISCOUNT;
+    shop.boxLeft -= base;
+    addMoney(game, 'shop', cost);
+    shop.boxRevenue = (shop.boxRevenue || 0) + cost;
+    return cost;
   }
 
   // ---------- Aktionen ----------
@@ -335,6 +363,8 @@
       if (s.n && !spoiled(s)) st.stock[s.sku] = (st.stock[s.sku] || 0) + s.n;
       st.shelves.splice(+i, 1);
     },
+    packBoxes(game, view, n) { const shop = S(game); for (let i = 0; i < +n && packBox(shop); i++); },
+    setAutoBoxes(game, view, n) { if ([0, 3, 5, 10].includes(+n)) S(game).autoBoxes = +n; },
     price(game, view, sku, lv) { if (owned(S(game), sku) && LEVELS[+lv]) S(game).prices[sku] = +lv; },
   };
 
@@ -345,11 +375,12 @@
     step(game) { SHOP_GAME = game; const shop = S(game); for (const st of shop.stores) stepStore(shop, st, game); },
     busy: game => S(game).stores.some(st => st.customers.length > 0),
     endDay,
+    supply,
     actions: ACTIONS,
   };
   SECTIONS.shop = SHOP;
 
-  const API = { EXTRAS, SHOP, newShop, newStore, skuInfo, skusOf, skusOfGood, GOODS, GOOD, CATS, VARIANTS, SHOP_LEVELS, SHOP_STAFF, SHELF_CAP, spoiled, sellPrice, onShelves, onOrder, wishLabel };
+  const API = { BOX_VALUE, BOX_UNITS, EXTRAS, SHOP, newShop, newStore, skuInfo, skusOf, skusOfGood, GOODS, GOOD, CATS, VARIANTS, SHOP_LEVELS, SHOP_STAFF, SHELF_CAP, spoiled, sellPrice, onShelves, onOrder, wishLabel };
   if (typeof module !== 'undefined') module.exports = API;
 
   // =====================================================================
@@ -402,6 +433,8 @@
     const { T, anim } = k;
     let s = sceneBack(st.site, game) + facade(shop, st, k);
     st.customers.filter(c => c.state === 'queue').slice(0, 4).forEach((c, i) => { s += k.T(560 + i * 24, 242, 20, c.people); });
+    if (view === 0 && shop.boxes > 0) s += Array.from({ length: Math.min(shop.boxes, 6) }, (_, i) => k.R(612 + (i % 3) * 20, 222 - Math.floor(i / 3) * 16, 18, 15, '#c08552', 'rx="1" stroke="#8d5a2b"')).join('')
+      + T(670, 236, 14, '🍽️');
     if (st.today.revenue > 0) s += `<g ${anim('walk', 5)}>${T(830, 243, 20, '🛍️')}</g>`;
     if (st.today.delivered && game.t < R.OPEN + 45) s += `<g ${anim('truckIn')}>${T(600, 300, 44, '🚚')}</g>`;
     s += sceneStreetLife(st.site, game) + sceneFront(game);
@@ -539,7 +572,20 @@
       <p class="hint">Dazu kommt der Einkauf beim Großhändler.</p>`;
     return h;
   }
-  const TABS = { waren: ['📦 Waren', tabWaren], einkauf: ['🚚 Einkauf', tabEinkauf], ausbau: ['🏗️ Ausbau', tabAusbau], team: ['👥 Team', tabTeam] };
+  function tabKunde(shop, st, view, H) {
+    const stockFood = Object.entries(shop.stores[0].stock).filter(([sku]) => skuInfo(sku).good.cat !== 'haushalt').reduce((a, [, n]) => a + n, 0);
+    let h = `<p class="hint">🍽️ <b>Adrians Restaurant</b> ist dein Großkunde! Pack Zutaten-Kisten 📦 aus dem Vorrat${shop.stores.length > 1 ? ' des ersten Ladens' : ''}.
+      Solange Kisten da sind, kosten die Zutaten im Restaurant <b>20 % weniger</b> – und das Geld dafür bekommt <b>dein Laden</b>.</p>
+      <div class="stats"><div class="stat"><span>Kisten beim Restaurant</span><b>📦 ${shop.boxes}${shop.boxLeft > 0 ? ' + ½' : ''}</b></div>
+      <div class="stat"><span>Lebensmittel im Vorrat</span><b>${stockFood}</b></div></div>`;
+    h += H.row('📦', 'Zutaten-Kiste packen', `Eine Kiste = ${BOX_UNITS} Stück aus dem Vorrat, reicht für ${BOX_VALUE} € Zutaten`,
+      `<div class="lvs"><button class="lv" data-a="packBoxes|1" ${stockFood < BOX_UNITS ? 'disabled' : ''}>1 Kiste</button><button class="lv" data-a="packBoxes|5" ${stockFood < BOX_UNITS ? 'disabled' : ''}>5 Kisten</button></div>`);
+    h += H.row('🤖', 'Jeden Abend automatisch packen', shop.autoBoxes ? `bis ${shop.autoBoxes} Kisten da sind` : 'aus',
+      `<div class="lvs">${[0, 3, 5, 10].map(n => `<button class="lv ${shop.autoBoxes === n ? 'on mid' : ''}" data-a="setAutoBoxes|${n}">${n || 'aus'}</button>`).join('')}</div>`);
+    if (stockFood < BOX_UNITS) h += '<p class="hint">💡 Für Kisten brauchst du Lebensmittel im Vorrat – bestell bei 🚚 Einkauf etwas mehr als ins Regal passt.</p>';
+    return h;
+  }
+  const TABS = { waren: ['📦 Waren', tabWaren], einkauf: ['🚚 Einkauf', tabEinkauf], ausbau: ['🏗️ Ausbau', tabAusbau], team: ['👥 Team', tabTeam], kunde: ['🍽️ Großkunde', tabKunde] };
 
   SHOP.ui = {
     defaultTab: 'waren',

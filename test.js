@@ -139,6 +139,21 @@ S.SHOP.actions.fire(gx, 0, 'auffueller'); assert.ok(!tx.staff.length);
 const gq = R.newGame(); gq.sections.shop = S.SHOP.create(gq); for (let i = 0; i < 300; i++) R.step(gq);
 assert.ok(gq.sections.shop.stores[0].today.happyN > 0 && gq.sections.shop.stores[0].today.happyN === gq.sections.shop.stores[0].today.customers);
 
+// Laden beliefert das Restaurant mit Zutaten-Kisten
+const gz = R.newGame(); gz.sections.shop = S.SHOP.create(gz); const sz = gz.sections.shop;
+assert.strictEqual(R.supplyCost(gz, 10), 10); // keine Kisten
+sz.stores[0].stock = { 'apfel:normal': 3, 'seife:normal': 9 }; S.SHOP.actions.packBoxes(gz, 0, '5');
+assert.strictEqual(sz.boxes, 1); assert.strictEqual(sz.stores[0].stock['apfel:normal'] || 0, 0); assert.strictEqual(sz.stores[0].stock['seife:normal'], 9);
+const m0 = sz.money; assert.strictEqual(R.supplyCost(gz, 10), 8); assert.strictEqual(sz.money, m0 + 8);
+for (let i = 0; i < 5; i++) R.supplyCost(gz, 10); // Kiste (30 €) ist jetzt leer
+assert.strictEqual(R.supplyCost(gz, 10), 10);
+gz.money = -500; assert.strictEqual(R.supplyCost(gz, 10), 10); // pleite: normaler Preis, kein Fehler
+// Restaurant-Tag mit Kisten verbraucht Kisten; Auto-Packen am Abend
+sz.boxes = 50; runDay(gz); assert.ok(sz.boxes < 50);
+sz.boxes = 0; sz.boxLeft = 0; sz.stores[0].stock = { 'karotte:normal': 30 }; S.SHOP.actions.setAutoBoxes(gz, 0, '5'); S.SHOP.endDay(gz);
+assert.strictEqual(sz.boxes, 5); assert.strictEqual(sz.stores[0].stock['karotte:normal'], 15);
+assert.strictEqual(R.deserialize(R.serialize(gz)).sections.shop.autoBoxes, 5);
+
 // Bot spielt: kauft der Reihe nach, was er sich leisten kann
 const game = R.newGame();
 const A = R.ACTIONS, b = () => game.branches[0];
