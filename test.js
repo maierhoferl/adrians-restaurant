@@ -77,6 +77,44 @@ delete R.SECTIONS.fake;
 // Zutaten ohne Laden: unverändert
 assert.strictEqual(R.supplyCost(R.newGame(), 2.5), 2.5);
 
+// ---------- Laden ----------
+const S = require('./shop.js');
+const runDay = g => { while (!g.summary) R.step(g); const s = g.summary; g.summary = null; return s; };
+const gk = R.newGame(); gk.sections.shop = S.SHOP.create(gk); const shop = gk.sections.shop, st = shop.stores[0];
+assert.strictEqual(shop.money, 100);
+assert.deepStrictEqual(st.shelves.map(s => s.sku), ['apfel:normal', 'banane:normal', 'wasser:normal']);
+assert.strictEqual(S.skuInfo('gibtsnicht:normal'), null);
+assert.strictEqual(S.skuInfo('apfel:quatsch'), null);
+assert.ok(S.skuInfo('apfel:bio').price > S.skuInfo('apfel:normal').price);
+// Bestellen: Geld sofort weg, Ware erst nach Tagesende im Vorrat
+S.SHOP.actions.order(gk, 0, 'apfel:normal', '10');
+assert.ok(shop.money < 100 && !st.stock['apfel:normal'] && st.orders.length === 1);
+const s1 = runDay(gk);
+assert.ok(s1.sections.shop && typeof s1.sections.shop.profit === 'number' && s1.sections.shop.revenue > 0);
+assert.strictEqual(st.stock['apfel:normal'], 10); assert.strictEqual(st.orders.length, 0);
+assert.ok(st.customers.length === 0 && st.today.customers === 0);
+// leere Regale → traurige Kunden, kein Umsatz
+st.shelves.forEach(s => { s.n = 0; }); shop.money = 0;
+const s2 = runDay(gk); assert.ok(s2.sections.shop.revenue === 0 && st.feed.some(f => f.h < 50));
+// Regal aus dem Vorrat auffüllen
+S.SHOP.actions.fill(gk, 0, '0'); assert.strictEqual(st.shelves[0].n, 10); assert.ok(!st.stock['apfel:normal']);
+// Speichern mitten am Tag: Kunden weg, Bestand/Regale/Bestellungen bleiben; Unbekanntes fliegt raus
+st.shelves[0] = { sku: 'apfel:normal', n: 7, age: 1 }; st.orders.push({ sku: 'banane:normal', n: 10 });
+st.customers.push({ people: '🧒', wishes: [], state: 'queue', t: 0, patience: 10, basket: [] });
+const raw = JSON.parse(R.serialize(gk)); raw.sections.shop.stores[0].shelves.push({ sku: 'weg:normal', n: 3, age: 0 });
+raw.sections.shop.stores[0].shelves.push({ sku: 'gouda:normal', n: 3, age: 0 }); // Kategorie kaese nicht freigeschaltet
+raw.sections.shop.stores[0].stock['weg:normal'] = 4;
+const st2 = R.deserialize(JSON.stringify(raw)).sections.shop.stores[0];
+assert.strictEqual(st2.customers.length, 0); assert.strictEqual(st2.shelves[0].n, 7); assert.strictEqual(st2.orders.length, 1);
+assert.ok(st2.shelves.every(s => S.skuInfo(s.sku)) && !st2.shelves.some(s => s.sku === 'gouda:normal') && !st2.stock['weg:normal']);
+// Volle Kasse um HARD_CLOSE: Tag endet trotzdem
+const gh = R.newGame(); gh.sections.shop = S.SHOP.create(gh);
+for (let i = 0; i < 400; i++) gh.sections.shop.stores[0].customers.push({ people: '🧒', wishes: [{ good: 'apfel' }], state: 'shopping', t: 1, patience: 1e9, wait: 0, basket: [] });
+let guard = 0; while (!gh.summary && guard++ < 2000) R.step(gh); assert.ok(gh.summary && gh.sections.shop.stores[0].customers.length === 0);
+// Freischaltung ab Tag 5
+const gu = R.newGame(); for (let d = 0; d < 4; d++) runDay(gu); assert.ok(!gu.sections.shop);
+gu.money = 0; runDay(gu); assert.ok(gu.sections.shop);
+
 // Bot spielt: kauft der Reihe nach, was er sich leisten kann
 const game = R.newGame();
 const A = R.ACTIONS, b = () => game.branches[0];
