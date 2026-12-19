@@ -189,7 +189,7 @@ S.SHOP.actions.upgrade(gf, 0); S.SHOP.actions.hire(gf, 0, 'kassierer'); S.SHOP.a
 while (gf.t < R.CLOSE - 5) R.step(gf);
 tf0.lanes[1].q.push(...[1, 2, 3].map(() => { const c = { people: '🧒', wishes: [{ good: 'apfel', ok: true }], state: 'queue', t: 0, patience: 1e9, wait: 0, tol: 1, basket: [{ sku: 'apfel:normal', price: 1 }] }; tf0.customers.push(c); return c; }));
 S.SHOP.actions.fire(gf, 0, 'kassierer');
-let fsteps = 0; while (!gf.summary) { R.step(gf); fsteps++; } assert.ok(fsteps < 40, 'Tag hängt: ' + fsteps);
+let fsteps = 0; while (S.SHOP.busy(gf) && !gf.summary) { R.step(gf); fsteps++; } assert.ok(fsteps < 55, 'Laden hängt: ' + fsteps); // mit Fehler: erst HARD_CLOSE räumt
 // Review-Fixes: kaputter/neuerer Spielstand crasht nicht
 const bad = JSON.parse(R.serialize(gf)); const bs = bad.sections.shop;
 bs.stores[0].extras = { kuehl: true, zukunft: true }; bs.stores[0].staff = [{ role: 'kassierer' }, { role: 'roboter' }]; bs.stores[0].level = 9;
