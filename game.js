@@ -389,12 +389,14 @@ function depart(g, b, game) {
   game.money += bill; b.today.revenue += bill; b.today.guests += g.size;
   const text = h >= 90 ? 'Super! Wir kommen wieder!' : h >= 70 ? 'Sehr schön hier!' : h >= 50 ? 'Ganz okay.' : h >= 30 ? 'Naja …' : 'Nie wieder!';
   record(b, g, h, ws, text, bill);
+  GAME.onFx?.('pay', b, g, bill);
   freeSeat(g, b);
 }
 
 function leaveAngry(g, b, text, counts = true) {
   b.today.left += g.size;
   record(b, g, 0, [{ key: counts ? 'speed' : 'table', icon: counts ? '⏱️' : '🪑', text: counts ? 'Schnell bedient' : 'Freier Tisch', ok: false }], text, 0, counts);
+  GAME.onFx?.('angry', b, g, 0);
   freeSeat(g, b);
 }
 
@@ -615,28 +617,28 @@ if (typeof document !== 'undefined') {
   // ----- Kopfzeile -----
   function renderTop() {
     const w = WEATHER[G.weather];
-    $('top').innerHTML = `
+    patch($('top'), `
       <h1>🍽️ Adrians Restaurant</h1>
       <div class="pill" title="Wer spielt">${ME.avatar} ${esc(ME.name)}</div>
       ${secIds().map(id => `<button class="pill money sec ${sec === id ? 'on' : ''} ${wallet(G, id) < 0 ? 'neg' : ''}" data-a="sec|${id}" title="Kasse ${SECTIONS[id].name}">${secIds().length > 1 ? SECTIONS[id].emoji + ' ' + SECTIONS[id].name : '💰'} ${money(wallet(G, id))}</button>`).join('')}
       ${secIds().length > 1 ? '<button class="pill tfbtn" data-a="transferOpen" title="Geld zwischen den Kassen umbuchen">💸</button>' : ''}
       <div class="pill" title="Tag">📅 Tag ${G.day}</div>
       <div class="pill" title="Wetter heute">${w.emoji} ${w.name}</div>
-      <div class="pill" title="Uhrzeit">🕐 ${clock(G.t)}</div>
+      <div class="pill" title="Uhrzeit">🕐 ${clock(G.t - G.t % 5)}</div>
       ${G.trends.map(t => `<div class="pill" title="${esc(trendTitle(t))}">${t.emoji} ${t.name}</div>`).join('')}
       <div class="speed">
         ${[[0, '⏸'], [1, '▶'], [2, '⏩'], [4, '⏭']].map(([s, l]) => `<button data-a="speed|${s}" class="${G.speed === s ? 'on' : ''}" title="${s ? s + '× Tempo' : 'Pause'}">${l}</button>`).join('')}
         <button data-a="music" class="${MUSIC.on ? 'on' : ''}" title="Musik an/aus">${MUSIC.on ? '🎵' : '🔇'}</button>
-      </div>`;
+      </div>`);
     if (sec !== 'restaurant') {
       const pl = UI().places(G);
-      $('branches').innerHTML = pl.length < 2 ? '' : pl.map((p, i) => `<button data-a="view|${i}" class="${i === view ? 'on' : ''}">${p.label}</button>`).join('');
+      patch($('branches'), pl.length < 2 ? '' : pl.map((p, i) => `<button data-a="view|${i}" class="${i === view ? 'on' : ''}">${p.label}</button>`).join(''));
       return;
     }
-    $('branches').innerHTML = G.branches.length < 2 ? '' : G.branches.map((b, i) => {
+    patch($('branches'), G.branches.length < 2 ? '' : G.branches.map((b, i) => {
       const d = b.today, avg = d.happyN ? d.happySum / d.happyN : null;
       return `<button data-a="view|${i}" class="${i === view ? 'on' : ''}">${SITES[b.site].emoji} ${SITES[b.site].name} ${avg === null ? '😶' : moodEmoji(avg)}</button>`;
-    }).join('');
+    }).join(''));
   }
 
   const names = ids => ids.filter(id => ITEM[id]).map(id => ITEM[id].emoji + ' ' + ITEM[id].name).join(', ');
@@ -651,27 +653,96 @@ if (typeof document !== 'undefined') {
       g.wantsOut ? 'möchte draußen sitzen' : '', g.wantsKids ? 'Kinder möchten spielen' : ''].filter(Boolean).join(', ');
   }
   function patienceBar(g) {
-    const p = Math.min(100, g.wait / g.patience * 100);
-    return `<div class="bar" title="Geduld"><i style="width:${p}%;background:${barColor(p)}"></i></div>`;
+    const p = Math.min(100, Math.round(g.wait / g.patience * 20) * 5); // 5-%-Schritte: seltener neu zeichnen
+    return `<div class="bar" title="Geduld"><i style="transform:scaleX(${p / 100});background:${barColor(p)}"></i></div>`;
   }
   // Jeder Tisch hat immer dieselben vier Zeilen (Leute, Platte, Text, Geduld) → nichts springt.
   const NOBAR = '<div class="bar off"><i></i></div>';
+  const PLATE = '<u class="plate"></u>';
+  const crowd = g => { const p = g.wait / g.patience * 100, mood = g.state === 'eating' ? 'yum' : moodOf(p);
+    return g.people.map((e, i) => person(e, { seed: g.id + i, mood })).join(''); };
   function tableHTML(t) {
-    const big = t.area === 'big' ? ' big' : '';
-    if (t.area === 'out' && G.weather === 'rain') return `<div class="table closed"><div class="people"></div><div class="top"><span>🌧️</span></div><small>zu (Regen)</small>${NOBAR}</div>`;
+    const big = t.area === 'big' ? ' big' : '', k = `data-t="${idOf(t)}"`;
+    if (t.area === 'out' && G.weather === 'rain') return `<div class="table closed" ${k}><div class="people"></div><div class="top"><span>🌧️</span></div><small>zu (Regen)</small>${NOBAR}</div>`;
     const g = t.g;
-    if (!g) return `<div class="table empty${big}"><div class="people"></div><div class="top"><span>${big ? '🎂' : ''}</span></div><small>${big ? 'Festtafel frei' : 'frei'}</small>${NOBAR}</div>`;
-    const status = { waitOrder: '🙋 will bestellen', waitFood: '⏳ wartet aufs Essen', eating: '😋 isst', waitPay: '💶 will zahlen' }[g.state];
-    const top = g.state === 'eating' || g.state === 'waitPay' ? g.order.filter(o => o.kind === 'food').map(o => o.emoji).join('') : groupWish(g);
-    return `<div class="table busy${big} ${g.state}" title="${g.label}: ${wishTitle(g)}">
-      <div class="people">${g.people.join('')}</div><div class="top"><span>${top}</span></div>
+    if (!g) return `<div class="table empty${big}" ${k}><div class="people"></div><div class="top"><span>${big ? '🎂' : ''}</span></div><small>${big ? 'Festtafel frei' : 'frei'}</small>${NOBAR}</div>`;
+    const status = { waitOrder: 'will bestellen', waitFood: 'hat Hunger', eating: 'isst', waitPay: 'will zahlen' }[g.state];
+    const foods = g.order.filter(o => o.kind === 'food').map(o => o.emoji), n = foods.length || g.size;
+    const top = g.state === 'eating' ? foods.map(e => `<u class="plate"><s>${e}</s></u>`).join('') : PLATE.repeat(Math.min(n, big ? 8 : 4));
+    const say = g.state === 'waitOrder' ? groupWish(g) : g.state === 'waitFood' ? '💭' + [...new Set(foods)].slice(0, 2).join('') : g.state === 'waitPay' ? '💶' : '';
+    return `<div class="table busy${big} ${g.state}" ${k} title="${g.label}: ${wishTitle(g)}">
+      <div class="people" data-k="g${g.id}">${crowd(g)}</div>${g.state === 'waitOrder' || g.state === 'waitPay' ? '<i class="hand" data-k="hand">✋</i>' : ''}
+      ${say ? `<em class="say" data-k="${g.state}">${say}</em>` : ''}<div class="top" style="--eat:${g.state === 'eating' ? Math.ceil(g.eat / 8) * 25 : 0}"><span>${top}</span></div>
       <small>${status}</small>${g.state === 'eating' ? NOBAR : patienceBar(g)}</div>`;
   }
+
+  // ----- Team: Köche stehen an ihrer Station, Kellner (und Adrian) laufen wirklich zum Tisch -----
+  const staffLook = (w, o) => w.role === 'chef' ? person('🧑', { seed: 8, hat: 'chef', mood: 'yum', ...o })
+    : person(idOf(w) % 2 ? '👩' : '👨', { seed: idOf(w) * 5 + 2, hat: w.role === 'koch' ? 'chef' : 'waiter', ...o });
+  const away = new Map(); // Mitarbeiter → { el, idle }: gerade im Gastraum unterwegs
   function workerHTML(w) {
-    const s = STAFF[w.role];
-    const job = !w.job ? '💤 hat Zeit' : w.job.kind === 'cook' ? `🔥 kocht ${w.job.item.emoji}` : SERVICE_LABEL[w.job.kind];
-    return `<div class="worker ${w.job ? 'working' : ''}"><span class="big">${s.emoji}</span><b>${s.name}</b><small>${job}</small></div>`;
+    const s = STAFF[w.role], j = w.job, cook = j?.kind === 'cook', out = !cook && away.has(w);
+    const text = cook ? `kocht ${j.item.name}` : j ? SERVICE_LABEL[j.kind] : 'hat Zeit';
+    const total = cook ? Math.ceil(j.item.time * (G.branches[view].up.kueche ? 0.75 : 1)) : 1;
+    return `<div class="worker ${cook ? 'cooking' : w.role}" data-k="w${idOf(w)}" title="${s.name}: ${text}">
+      <div class="spot">${out ? '<i class="gone">👣</i>' : `<div class="who2">${staffLook(w, cook ? { mood: 'yum' } : {})}</div>`}<div class="counter"></div>${cook ? station(j.item) : ''}</div>
+      <b>${s.name}</b><small>${text}</small>${cook ? `<div class="bar"><i style="transform:scaleX(${Math.round((1 - j.left / total) * 8) / 8});background:var(--good)"></i></div>` : NOBAR}</div>`;
   }
+  const HOLD = { order: () => '📝', drinks: g => g.order.filter(o => o.kind === 'drink').slice(0, 2).map(o => o.emoji).join(''), serve: g => g.order.filter(o => o.kind === 'food').slice(0, 2).map(o => o.emoji).join(''), pay: () => '💶' };
+  const layer = () => $('floor').querySelector('.actors');
+  function place(sel, dx, dy) { // Lage eines Elements im Gastraum
+    const el = $('floor').querySelector(sel), o = layer();
+    if (!el || !o) return null;
+    const r = el.getBoundingClientRect(), z = o.getBoundingClientRect();
+    return { x: Math.round(r.left - z.left + r.width * dx), y: Math.round(r.top - z.top + r.height * dy) };
+  }
+  let floorOf = null;
+  function clearFloor() { for (const a of away.values()) a.el.remove(); away.clear(); fx.length = 0; layer()?.replaceChildren(); }
+  // Gibt true zurück, wenn jemand losgelaufen oder heimgekommen ist (dann ändern sich die Team-Karten)
+  function moveStaff(b) {
+    const before = [...away.keys()];
+    for (const [w, a] of away) if (!b.staff.includes(w) || w.job?.kind === 'cook' || a.idle > 6) { a.el.remove(); away.delete(w); }
+    for (const w of b.staff) {
+      const j = w.job, t = j && j.kind !== 'cook' && j.g.table;
+      let a = away.get(w);
+      const home = () => place(`[data-k="w${idOf(w)}"]`, 0.5, 0.1);
+      if (!t) {
+        if (a && ++a.idle === 4) { const p = home(); if (p) go(a, p); a.hold.textContent = ''; } // nichts zu tun → zurück
+        continue;
+      }
+      const to = place(`[data-t="${idOf(t)}"]`, 0.08, 0.3);
+      if (!to) continue;
+      if (!a) {
+        const el = document.createElement('div'), p = home() || to;
+        el.className = 'actor'; el.innerHTML = `<div class="step">${staffLook(w, { legs: true })}<b></b></div>`;
+        a = { el, hold: el.querySelector('b'), idle: 0 }; away.set(w, a);
+        go(a, p); layer().append(el); el.getBoundingClientRect(); // Startpunkt festhalten, dann loslaufen
+      }
+      a.idle = 0;
+      if (a.job !== j) { a.job = j; a.hold.textContent = HOLD[j.kind](j.g); go(a, to); }
+    }
+    return before.length !== away.size || before.some(w => !away.has(w));
+  }
+  function go(a, p) {
+    a.el.style.transform = `translate(${p.x}px,${p.y}px)`;
+    a.el.classList.add('walking'); clearTimeout(a.stop);
+    a.stop = setTimeout(() => a.el.classList.remove('walking'), 450);
+  }
+
+  // Kleine Effekte am Tisch: Münzen beim Bezahlen, Wolke bei Ärger. Simulation meldet, Darstellung zeigt.
+  const fx = [];
+  GAME.onFx = (kind, b, g, bill) => { if (g.table && !document.hidden && fx.length < 6) fx.push({ kind, b, t: g.table, bill }); };
+  function showFx(b) {
+    for (const f of fx.splice(0)) {
+      const p = f.b === b && sec === 'restaurant' && place(`[data-t="${idOf(f.t)}"]`, 0.5, 0.35);
+      if (!p) continue;
+      const el = document.createElement('div');
+      el.className = 'pop'; el.style.left = p.x + 'px'; el.style.top = p.y + 'px';
+      el.innerHTML = f.kind === 'pay' ? `<i class="coin"></i><i class="coin"></i><i class="coin"></i><b>+${money(f.bill)}</b>` : '<b class="grr">💢 😤</b>';
+      layer().append(el); setTimeout(() => el.remove(), 1500);
+    }
+  }
+  const setFloor = cls => { const f = $('floor'), c = cls + (f.classList.contains('asleep') ? ' asleep' : ''); if (f.className !== c) f.className = c; };
   function renderFloor() {
     const b = G.branches[view];
     const tin = b.tables.filter(t => t.area !== 'out').sort((x, y) => (y.area === 'big') - (x.area === 'big')), tout = b.tables.filter(t => t.area === 'out');
@@ -679,38 +750,40 @@ if (typeof document !== 'undefined') {
     const groundCap = tin.filter(t => t.area === 'big').length + 8 + (b.up.anbau1 ? 4 : 0);
     const tdown = tin.slice(0, groundCap), tup = tin.slice(groundCap);
     const outCap = 6 + (b.up.terrasse2 ? 4 : 0), tground = tout.slice(0, outCap), troof = tout.slice(outCap);
-    // ponytail: wird alle 250 ms neu gezeichnet – negativer Delay = Uhrzeit, damit Animationen nicht neu starten
-    const deck = (cls, title, list) => `<div class="area deck ${cls} ${G.weather}" style="--t:-${(performance.now() / 1000).toFixed(2)}s">
+    const deck = (cls, title, list) => `<div class="area deck ${cls} ${G.weather}" data-k="${cls}">
         <div class="sky"><i></i><i></i><i></i></div><h3>${title}</h3>
-        <div class="plane"><div class="tables">${list.map(tableHTML).join('') || '<p class="hint" style="grid-column:1/-1">Noch leer – kauf Terrassentische (bei Einrichtung). ⛱️</p>'}</div></div></div>`;
+        <div class="plane"><div class="tables">${list.map(slot).join('') || '<p class="hint" style="grid-column:1/-1">Noch leer – kauf Terrassentische (bei Einrichtung). ⛱️</p>'}</div></div></div>`;
     const decor = Object.keys(b.decor).map(k => DECOR[k].emoji).join(' ');
+    // Tische sind eigene Fächer: nur der Tisch, an dem etwas passiert, wird angefasst
+    const slot = t => `<div class="slot${t.area === 'big' ? ' big2' : ''}" data-k="t${idOf(t)}" data-keep></div>`;
     const tipText = advice(b);
-    $('floor').className = 'site' + b.site + ' ' + dayPart(G.t);
-    $('floor').innerHTML = `
-      <div class="tip"><span class="big">👨‍🍳</span><p title="${esc(tipText)}"><b>Adrian sagt:</b> ${tipText}</p></div>
+    setFloor('site' + b.site + ' ' + dayPart(G.t));
+    patch($('floor'), `
+      <div class="tip"><span class="adrian">${staffLook({ role: 'chef' })}</span><p title="${esc(tipText)}"><b>Adrian sagt:</b> ${tipText}</p></div>
       <div class="area door"><h3>🚪 Eingang <small>– ${b.queue.length} von ${maxQueue(b)} Gruppen warten</small></h3>
-        <div class="queue">${b.queue.map(g => `<div class="qg" title="${wishTitle(g)}"><span>${g.people.join('')}</span>${patienceBar(g)}</div>`).join('')}</div></div>
-      <div class="area inside"><h3>🏠 Drinnen ${decor ? `<span class="decor">${decor}</span>` : ''}</h3><div class="tables">${tdown.map(tableHTML).join('')}</div></div>
-      ${b.up.anbau2 ? `<div class="area inside upstairs"><h3>🏢 2. Stock</h3><div class="tables">${tup.map(tableHTML).join('') || '<p class="hint" style="grid-column:1/-1">Noch leer – kauf Tische drinnen (bei Einrichtung). 🪑</p>'}</div></div>` : ''}
+        <div class="queue">${b.queue.map(g => `<div class="qg" data-k="q${g.id}" title="${wishTitle(g)}"><span>${crowd(g)}</span>${patienceBar(g)}</div>`).join('')}</div></div>
+      <div class="area inside"><h3>🏠 Drinnen ${decor ? `<span class="decor">${decor}</span>` : ''}</h3><div class="tables">${tdown.map(slot).join('')}</div></div>
+      ${b.up.anbau2 ? `<div class="area inside upstairs" data-k="up"><h3>🏢 2. Stock</h3><div class="tables">${tup.map(slot).join('') || '<p class="hint" style="grid-column:1/-1">Noch leer – kauf Tische drinnen (bei Einrichtung). 🪑</p>'}</div></div>` : ''}
       ${b.up.dach ? deck('roof', '🌇 Dachterrasse', troof) : ''}
       ${b.terrace ? deck('terrace', '🌳 Terrasse', tground) : ''}
-      <div class="area team"><h3>👥 Team <small>· 🍳 ${b.kitchen.length} Gerichte warten auf die Küche${b.up.liefer ? ` · 🛵 ${b.today.deliveries} geliefert` : ''}${G.sections.shop && (G.sections.shop.boxes || G.sections.shop.boxLeft > 0) ? ` · 📦 ${G.sections.shop.boxes + (G.sections.shop.boxLeft > 0 ? 1 : 0)} Zutaten-Kisten vom Laden (−20 %)` : ''}</small></h3>
-        <div class="workers">${b.staff.map(workerHTML).join('')}</div></div>`;
+      <div class="area team" data-k="team"><h3>🍳 Küche & Team <small>· 🍳 ${b.kitchen.length} Gerichte warten auf die Küche${b.up.liefer ? ` · 🛵 ${b.today.deliveries} geliefert` : ''}${G.sections.shop && (G.sections.shop.boxes || G.sections.shop.boxLeft > 0) ? ` · 📦 ${G.sections.shop.boxes + (G.sections.shop.boxLeft > 0 ? 1 : 0)} Zutaten-Kisten vom Laden (−20 %)` : ''}</small></h3>
+        <div class="workers">${b.staff.map(workerHTML).join('')}</div></div><div class="actors" data-k="actors" data-keep></div>`);
+    for (const el of $('floor').querySelectorAll('.slot')) { const t = b.tables.find(x => el.dataset.k === 't' + idOf(x)); if (t) patch(el, tableHTML(t)); }
   }
 
   function renderStreet() {
     const b = G.branches[view], site = SITES[b.site];
     const flags = [...menuCultures(G)].map(c => `<span title="${CULTURES[c].name}">${CULTURES[c].flag}</span>`).join(' ');
-    $('street').innerHTML = streetSVG(b, G) + `<div class="addr">
+    patch($('street'), streetSVG(b, G) + `<div class="addr">
       <b>📍 ${site.emoji} ${site.name}</b><span>${ADDRESS[b.site]} – ${SITE_TEXT[b.site]}</span>
       <span>Küche: ${flags || '–'}</span>${G.branches.length > 1 ? `<span>Filiale ${view + 1} von ${G.branches.length}</span>` : ''}
-      <span>⏰ ${clock(OPEN)}–${clock(CLOSE)} Uhr</span></div>`;
+      <span>⏰ ${clock(OPEN)}–${clock(CLOSE)} Uhr</span></div>`);
   }
 
   function renderFeed() {
     const b = G.branches[view], d = b.today;
     const avg = d.happyN ? Math.round(d.happySum / d.happyN) : null;
-    $('feed').innerHTML = `
+    patch($('feed'), `
       <h2>😊 Wie glücklich sind die Gäste?</h2>
       <div class="stats">
         <div class="stat"><span>Zufriedenheit heute</span><b>${avg === null ? '–' : moodEmoji(avg) + ' ' + avg + '%'}</b>
@@ -722,10 +795,10 @@ if (typeof document !== 'undefined') {
       </div>
       <p class="legend">Jeder Gast hat Wünsche: ✅ erfüllt, ❌ nicht erfüllt. Fahr mit der Maus drüber für Details.</p>
       <ul class="fb">${b.feed.slice(0, 12).map(f => `
-        <li><span class="face">${moodEmoji(f.h)}</span>
+        <li data-k="${idOf(f)}"><span class="face">${moodEmoji(f.h)}</span>
           <div><b>${f.people}</b> <small>${f.label} · ${f.h}%${f.bill ? ' · bezahlt ' + fmt(f.bill) : ''}</small><br><i>„${f.text}“</i></div>
           <div class="wishes">${f.wishes.map(w => `<span class="w ${w.ok ? 'ok' : 'no'}" title="${w.text}: ${w.ok ? 'erfüllt' : 'nicht erfüllt'}">${w.icon}${w.ok ? '✅' : '❌'}</span>`).join('')}</div>
-        </li>`).join('') || '<li class="empty">Noch keine Gäste heute. Gleich kommt jemand! 🚶</li>'}</ul>`;
+        </li>`).join('') || '<li class="empty">Noch keine Gäste heute. Gleich kommt jemand! 🚶</li>'}</ul>`);
   }
 
   // ----- Tipps von Adrian -----
@@ -870,18 +943,18 @@ if (typeof document !== 'undefined') {
     if (sec !== 'restaurant') {
       const tabs = UI().tabs(G);
       if (!tabs[tab]) tab = UI().defaultTab;
-      $('tabs').innerHTML = Object.entries(tabs).map(([k, l]) => `<button data-a="tab|${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('');
+      patch($('tabs'), Object.entries(tabs).map(([k, l]) => `<button data-a="tab|${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join(''));
       const scroll = $('shop').scrollTop;
-      $('shop').innerHTML = UI().tab(G, view, tab, mkH());
+      patch($('shop'), UI().tab(G, view, tab, mkH()));
       $('shop').scrollTop = scroll;
       shopDirty = false;
       return;
     }
     const b = G.branches[view];
-    $('tabs').innerHTML = Object.entries(TABS).map(([k, l]) => `<button data-a="tab|${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('');
+    patch($('tabs'), Object.entries(TABS).map(([k, l]) => `<button data-a="tab|${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join(''));
     const fn = { einrichtung: shopEinrichtung, karte: shopKarte, team: shopTeam, deko: shopDeko, werbung: shopWerbung, filialen: shopFilialen }[tab];
     const scroll = $('shop').scrollTop;
-    $('shop').innerHTML = fn(b);
+    patch($('shop'), fn(b));
     $('shop').scrollTop = scroll;
     shopDirty = false;
   }
@@ -890,8 +963,10 @@ if (typeof document !== 'undefined') {
   }
 
   // ----- Fenster -----
-  function modal(html) { $('modal').innerHTML = `<div class="card">${html}</div>`; $('modal').hidden = false; }
-  function closeModal() { $('modal').hidden = true; }
+  function modal(html) { $('modal').innerHTML = `<div class="card">${html}</div>`; $('modal').hidden = false; calm(); }
+  function closeModal() { $('modal').hidden = true; calm(); }
+  // Pause, offenes Fenster oder Anmeldung: alle Animationen anhalten (spart Akku)
+  function calm() { document.body.classList.toggle('still', !G || !G.speed || !$('modal').hidden); }
 
   function showSummary() {
     const s = G.summary, avg = s.happyN ? Math.round(s.happySum / s.happyN) : 0, w = WEATHER[s.weather];
@@ -1145,22 +1220,31 @@ if (typeof document !== 'undefined') {
     render();
   });
 
-  function render() {
-    renderTop();
-    if (sec === 'restaurant') { renderStreet(); renderFloor(); renderFeed(); }
-    else { const H = mkH(); $('street').innerHTML = UI().street(G, view, H); $('floor').className = ''; $('floor').innerHTML = UI().floor(G, view, H); $('feed').innerHTML = UI().feed(G, view, H); }
+  // auto = vom Zeittakt: die große Straße dann nur alle 2 s neu malen (teuerstes Bild), nach Tippern sofort
+  function render(auto = false) {
+    const street = !auto || ticks % 8 === 0;
+    calm(); renderTop();
+    if (floorOf !== sec + view + G.day) { clearFloor(); floorOf = sec + view + G.day; }
+    if (sec === 'restaurant') { const b = G.branches[view]; if (street) renderStreet(); renderFloor(); if (moveStaff(b)) renderFloor(); showFx(b); renderFeed(); }
+    else { const H = mkH(); if (street) patch($('street'), UI().street(G, view, H)); setFloor(''); patch($('floor'), UI().floor(G, view, H)); patch($('feed'), UI().feed(G, view, H)); }
     if (shopDirty) renderShop();
     updateAffordable();
   }
 
   function tick() {
-    if (!G || !$('modal').hidden || !G.speed) return;
+    if (!G || document.hidden || !$('modal').hidden || !G.speed) return; // unsichtbar = Pause
     for (let i = 0; i < G.speed && !G.summary; i++) step(G);
     if (++ticks % 40 === 0) save();
     if (G.summary) { save(); cloudPush(); shopDirty = true; showSummary(); }
-    render();
+    render(!G.summary);
   }
 
   document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); cloudPush(true); } });
+  // Nicht im Bild (weggescrollt) → Animationen dort anhalten. Kein IntersectionObserver: der zwingt Chrome bei
+  // laufenden Animationen zu 60 Durchläufen pro Sekunde (gemessen: 0,5 → 16 ms/s auf einer leeren Seite).
+  let scrollEnd = 0;
+  const checkSeen = () => { for (const id of ['street', 'floor']) { const r = $(id).getBoundingClientRect(); $(id).classList.toggle('asleep', r.bottom < 0 || r.top > innerHeight); } };
+  const later = () => { clearTimeout(scrollEnd); scrollEnd = setTimeout(checkSeen, 150); };
+  addEventListener('scroll', later, { passive: true }); addEventListener('resize', later);
   renderLogin();
 }

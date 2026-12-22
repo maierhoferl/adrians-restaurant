@@ -247,4 +247,9 @@ for (let day = 1; day <= 30; day++) {
   }
 }
 assert.strictEqual(gb2.day, 31); assert.ok(L.money > 0);
+// Darstellung: jede Figur und jedes Gericht lässt sich zeichnen, Kochstationen verweisen auf echte Gerichte
+const V = require('./view.js');
+for (const e of ['👩', '👨‍🦱', '👱‍♀️', '👶', '👵', '🥳', '👩‍💼']) for (let seed = 0; seed < 64; seed++) assert.ok(!/undefined|NaN/.test(V.person(e, { seed, legs: true })));
+for (const i of R.ITEMS.filter(x => x.kind === 'food')) assert.ok(V.station(i).includes(i.emoji));
+for (const id of Object.keys(V.COOKING)) assert.ok(R.ITEMS.some(i => i.id === id), id);
 console.log('OK');

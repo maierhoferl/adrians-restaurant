@@ -15,7 +15,7 @@ const MUSIC = (() => {
   const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
   const hz = n => 440 * 2 ** ((SEMI[n[0]] + 12 * (+n.slice(-1) + 1) - 69) / 12);
 
-  let on = true, ctx = null, out = null, step = 0, next = 0;
+  let on = true, ctx = null, out = null, step = 0, next = 0, timer = 0;
   try { on = localStorage.getItem(KEY) !== '0'; } catch (e) { /* privat-Modus */ }
 
   function tone(f, t, dur, type, vol, slide) {
@@ -46,7 +46,7 @@ const MUSIC = (() => {
   }
 
   function schedule() {
-    while (next < ctx.currentTime + 0.2) {
+    while (next < ctx.currentTime + 1) {
       play(step, next + (step % 2 ? SWING * EIGHTH * 2 : 0));
       next += EIGHTH; step = (step + 1) % 128;
     }
@@ -57,11 +57,12 @@ const MUSIC = (() => {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       ctx = new AC(); out = ctx.createGain(); out.gain.value = 0.18; out.connect(ctx.destination);
-      next = ctx.currentTime + 0.1; setInterval(schedule, 50);
+      next = ctx.currentTime + 0.1;
     }
     ctx.resume();
+    if (!timer) { schedule(); timer = setInterval(schedule, 400); } // eine Sekunde Vorrat, selten aufwachen
   }
-  const stop = () => ctx && ctx.suspend();
+  const stop = () => { clearInterval(timer); timer = 0; if (ctx) ctx.suspend(); };
 
   // Browser erlauben Ton erst nach einer Berührung/einem Klick.
   document.addEventListener('pointerdown', () => { if (on) start(); }, { once: true });
