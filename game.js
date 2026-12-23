@@ -620,11 +620,11 @@ if (typeof document !== 'undefined') {
     patch($('top'), `
       <h1>🍽️ Adrians Restaurant</h1>
       <div class="pill" title="Wer spielt">${ME.avatar} ${esc(ME.name)}</div>
-      ${secIds().map(id => `<button class="pill money sec ${sec === id ? 'on' : ''} ${wallet(G, id) < 0 ? 'neg' : ''}" data-a="sec|${id}" title="Kasse ${SECTIONS[id].name}">${secIds().length > 1 ? SECTIONS[id].emoji + ' ' + SECTIONS[id].name : '💰'} ${money(wallet(G, id))}</button>`).join('')}
+      ${secIds().map(id => `<button class="pill money sec ${sec === id ? 'on' : ''} ${wallet(G, id) < 0 ? 'neg' : ''}" data-a="sec|${id}" title="Kasse ${SECTIONS[id].name}">${secIds().length > 1 ? SECTIONS[id].emoji + ' ' + SECTIONS[id].name : '💰'} <span class="num">${money(wallet(G, id))}</span></button>`).join('')}
       ${secIds().length > 1 ? '<button class="pill tfbtn" data-a="transferOpen" title="Geld zwischen den Kassen umbuchen">💸</button>' : ''}
       <div class="pill" title="Tag">📅 Tag ${G.day}</div>
       <div class="pill" title="Wetter heute">${w.emoji} ${w.name}</div>
-      <div class="pill" title="Uhrzeit">🕐 ${clock(G.t - G.t % 5)}</div>
+      <div class="pill" title="Uhrzeit">🕐 <span class="num clock">${clock(G.t - G.t % 5)}</span></div>
       ${G.trends.map(t => `<div class="pill" title="${esc(trendTitle(t))}">${t.emoji} ${t.name}</div>`).join('')}
       <div class="speed">
         ${[[0, '⏸'], [1, '▶'], [2, '⏩'], [4, '⏭']].map(([s, l]) => `<button data-a="speed|${s}" class="${G.speed === s ? 'on' : ''}" title="${s ? s + '× Tempo' : 'Pause'}">${l}</button>`).join('')}
@@ -1245,6 +1245,7 @@ if (typeof document !== 'undefined') {
   let scrollEnd = 0;
   const checkSeen = () => { for (const id of ['street', 'floor']) { const r = $(id).getBoundingClientRect(); $(id).classList.toggle('asleep', r.bottom < 0 || r.top > innerHeight); } };
   const later = () => { clearTimeout(scrollEnd); scrollEnd = setTimeout(checkSeen, 150); };
-  addEventListener('scroll', later, { passive: true }); addEventListener('resize', later);
+  addEventListener('scroll', later, { passive: true, capture: true }); // capture: auch das Scrollen der Spalten
+  addEventListener('resize', later);
   renderLogin();
 }

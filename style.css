@@ -34,6 +34,9 @@ h3 { font-size: 1.05rem; }
 #top h1 { font-size: 1.4rem; margin: 0 auto 0 0; }
 .pill { background: #fff3; padding: 6px 12px; border-radius: 999px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pill.money { background: #fff; color: var(--good); font-size: 1.15rem; min-width: 8em; text-align: center; }
+/* Fredoka hat keine gleich breiten Ziffern (tabular-nums wirkt nicht): feste Breite, sonst wandert bei jedem Euro die ganze Kopfzeile */
+.num { display: inline-block; min-width: 8ch; text-align: right; }
+.num.clock { min-width: 5ch; text-align: center; }
 .pill.money.neg { color: var(--bad); }
 .speed { display: flex; gap: 4px; }
 .speed button { background: #fff3; color: #fff; width: 44px; height: 44px; font-size: 1.1rem; }
@@ -44,9 +47,23 @@ h3 { font-size: 1.05rem; }
 #branches button.on { border-color: var(--brand); background: #fff0e6; font-weight: 600; }
 
 main { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; padding: 16px; align-items: start; }
-@media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+
 section, aside { background: var(--card); border: 2px solid var(--line); border-radius: var(--radius); padding: 14px; }
 .left { display: grid; gap: 16px; min-width: 0; }
+/* Scrollen: nie zwei Scrollbereiche ineinander.
+   Breit (zwei Spalten): die Seite steht fest, jede Spalte scrollt für sich. Schmal (eine Spalte): nur die Seite scrollt. */
+@media (min-width: 861px) {
+  html { overscroll-behavior: none; }
+  body { height: 100vh; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; }
+  main { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  .left, #shop { overflow-y: auto; overscroll-behavior: contain; }
+  .left { grid-auto-rows: max-content; align-content: start; border-radius: var(--radius); }
+}
+@media (max-width: 860px) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  .left { display: contents; } #feed { order: 1; } /* Gäste-Liste wächst → ganz nach unten, dann verschiebt sie nichts */
+  html:has(#modal:not([hidden]), #login:not([hidden])) { overflow: hidden; }
+}
 
 /* Restaurant */
 .tip { display: flex; gap: 10px; align-items: center; background: #fff4d6; border: 2px solid #ffd77a; border-radius: var(--radius); padding: 8px 12px; margin-bottom: 12px; }
@@ -162,6 +179,7 @@ section, aside { background: var(--card); border: 2px solid var(--line); border-
 .workers { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px; }
 .worker { background: #fffdf8; border-radius: 14px; padding: 4px 6px 6px; text-align: center; display: grid; min-width: 0; }
 .worker small, .worker b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.worker b, .worker small { line-height: 22px; } /* fest: Emojis im Text machen die Zeile sonst höher */
 .worker > .bar { margin-top: 3px; }
 /* Station: Koch hinten, Theke davor, Werkzeug obendrauf */
 .spot { position: relative; height: 96px; overflow: hidden; border-radius: 10px; background: linear-gradient(#e7f5ff 0 74px, #ffe8cc 0); }
@@ -206,11 +224,11 @@ section, aside { background: var(--card); border: 2px solid var(--line); border-
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 8px 0; }
 .stat { background: var(--bg); border-radius: 12px; padding: 8px 10px; }
 .stat span { display: block; font-size: .8rem; color: var(--muted); }
-.stat b { font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.stat b { display: block; line-height: 32px; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
 .stat.warnbox { background: #fff0f0; }
 .stars { color: var(--brand-2); letter-spacing: 1px; }
 .legend { font-size: .85rem; color: var(--muted); margin: 4px 0; }
-.fb { list-style: none; padding: 0 4px 0 0; margin: 0; display: grid; gap: 6px; align-content: start; height: 420px; overflow-y: auto; }
+.fb { list-style: none; padding: 0 4px 0 0; margin: 0; display: grid; gap: 6px; align-content: start; }
 .fb li { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; background: var(--bg); border-radius: 12px; padding: 6px 10px; }
 .fb li.empty { display: block; color: var(--muted); }
 .face { font-size: 2rem; }
@@ -220,12 +238,11 @@ section, aside { background: var(--card); border: 2px solid var(--line); border-
 @media (max-width: 520px) { .fb li { grid-template-columns: auto 1fr; } .wishes { grid-column: 1 / -1; justify-content: flex-start; } }
 
 /* Laden */
-aside { position: sticky; top: 70px; max-height: calc(100vh - 86px); display: flex; flex-direction: column; }
-@media (max-width: 860px) { aside { position: static; max-height: none; } }
+aside { display: flex; flex-direction: column; min-height: 0; }
 #tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
 #tabs button { background: var(--bg); padding: 8px 10px; }
 #tabs button.on { background: var(--brand); color: #fff; }
-#shop { overflow-y: auto; flex: 1; padding-right: 4px; }
+#shop { flex: 1; padding-right: 4px; }
 #shop h3 { margin-top: 12px; }
 .hint { font-size: .88rem; color: var(--muted); margin: 4px 0 8px; }
 .row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--line); }
@@ -255,7 +272,7 @@ aside { position: sticky; top: 70px; max-height: calc(100vh - 86px); display: fl
 /* Fenster */
 #modal { position: fixed; inset: 0; background: #3b2a1f99; display: grid; place-items: center; z-index: 20; padding: 16px; }
 #modal[hidden] { display: none; }
-.card { background: var(--card); border-radius: 22px; padding: 22px; max-width: 520px; width: 100%; max-height: 90vh; overflow-y: auto; box-shadow: 0 10px 40px #0004; }
+.card { background: var(--card); border-radius: 22px; padding: 22px; max-width: 520px; width: 100%; max-height: 90vh; max-height: 90dvh; overflow-y: auto; overscroll-behavior: contain; box-shadow: 0 10px 40px #0004; }
 .big-msg { font-size: 1.15rem; font-weight: 600; }
 .steps { padding-left: 20px; } .steps li { margin-bottom: 6px; }
 .go { background: var(--brand); color: #fff; font-size: 1.2rem; padding: 12px 20px; width: 100%; margin-top: 10px; font-weight: 600; }
@@ -377,7 +394,7 @@ aside { position: sticky; top: 70px; max-height: calc(100vh - 86px); display: fl
 .pill.sec { border: 0; cursor: pointer; font: inherit; font-weight: 600; background: #fff3; color: #fff; min-width: 0; transition: transform .15s; }
 .pill.sec.on { background: #fff; color: var(--good); box-shadow: 0 2px 0 #0002; }
 .pill.sec.neg, .pill.sec.on.neg { color: var(--bad); }
-.pill.sec:hover { transform: translateY(-1px); }
+@media (hover: hover) { .pill.sec:hover { transform: translateY(-1px); } }
 .pill.tfbtn { border: 0; cursor: pointer; font-size: 1.15rem; background: #ffd43b; }
 .kids.tf { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 .kids.tf .kid.on { border-color: var(--brand); background: #fff0e6; }
@@ -400,7 +417,7 @@ aside { position: sticky; top: 70px; max-height: calc(100vh - 86px); display: fl
 .mk-shelf { position: relative; height: 112px; padding: 6px 6px 8px; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; text-align: left;
   background: linear-gradient(#0000 0 46%, #8d5a2b 46% 50%, #0000 50%), linear-gradient(#c08552, #a8733d); border: 3px solid #8d5a2b; border-radius: 10px;
   box-shadow: inset 0 0 0 3px #d9a66b55, 0 6px 8px -4px #0005; color: var(--ink); transition: transform .15s; }
-.mk-shelf:hover { transform: translateY(-3px); }
+@media (hover: hover) { .mk-shelf:hover { transform: translateY(-3px); } } /* Touch: Hover bleibt nach dem Tippen hängen */
 .mk-goods { font-size: 1.3rem; white-space: nowrap; overflow: hidden; height: 1.8rem; line-height: 1.8rem; }
 .mk-goods s { text-decoration: none; display: inline-block; margin-right: -9px; animation: pop-in .3s ease-out; }
 .mk-tag { display: flex; justify-content: space-between; gap: 4px; background: #fffdf0; border-radius: 6px; padding: 1px 5px; font-size: .75rem; box-shadow: 0 1px 0 #0002; }
