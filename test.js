@@ -199,6 +199,30 @@ assert.deepStrictEqual(Object.keys(sbad.extras), ['kuehl']); assert.strictEqual(
 assert.ok(!('apfel:normal' in gbad.sections.shop.prices) && gbad.sections.shop.prices['banane:normal'] === 0);
 assert.ok(Number.isFinite(S.sellPrice(gbad.sections.shop, 'apfel:normal'))); runDay(gbad);
 
+// Aufgaben für Anfänger: neu = sichtbar, Aktionen haken ab, Fortgeschrittene (auch alte Spielstände ohne guide) sehen sie nicht
+const { GUIDES, guideCheck, guideHTML } = require('./guide.js');
+const ga = R.newGame(), ba = ga.branches[0];
+assert.strictEqual(guideCheck(ga, 'shop'), null); // Laden noch zu
+assert.strictEqual(guideCheck(ga, 'restaurant').task.id, 'gast');
+ga.money = 1e4; R.ACTIONS.buyDecor(ga, ba, 'kerzen'); // außer der Reihe zählt auch
+runDay(ga); let qa = guideCheck(ga, 'restaurant'); assert.ok(qa.task.id === 'tisch' && qa.done.deko && !qa.off);
+R.ACTIONS.buyTable(ga, ba, 'in'); R.ACTIONS.buyRecipe(ga, ba, 'limo'); R.ACTIONS.price(ga, ba, 'limo', '1');
+assert.strictEqual(guideCheck(ga, 'restaurant').task.id, 'preis'); // „normal“ antippen ist keine Änderung
+R.ACTIONS.price(ga, ba, 'limo', '0'); R.ACTIONS.hire(ga, ba, 'koch'); ga.summary = { profit: 5 };
+qa = guideCheck(ga, 'restaurant'); assert.ok(!qa.task && !qa.off && guideHTML(qa).includes('geschafft')); ga.summary = null;
+R.ACTIONS.price(ga, ba, 'limo', '1'); assert.ok(!guideCheck(R.deserialize(R.serialize(ga)), 'restaurant').task); // bleibt erledigt, auch gespeichert
+const veteran = JSON.parse(R.serialize(ga)); delete veteran.guide;
+assert.ok(guideCheck(R.deserialize(JSON.stringify(veteran)), 'restaurant').off);
+ga.sections.shop = S.SHOP.create(ga); const sa = ga.sections.shop, SA = S.SHOP.actions; sa.money = 1e4;
+assert.strictEqual(guideCheck(ga, 'shop').task.id, 'kunde'); // Restaurant-Profi, aber neu im Laden
+SA.fill(ga, 0, '0'); assert.ok(!sa.filled); // ohne Vorrat zählt Tippen nicht
+SA.order(ga, 0, 'apfel:normal', '10'); assert.ok(guideCheck(ga, 'shop').done.bestellen);
+while (!ga.summary) { R.step(ga); guideCheck(ga, 'shop'); } ga.summary = null; // wie im Spiel: nach jedem Takt prüfen
+assert.strictEqual(guideCheck(ga, 'shop').task.id, 'regal');
+SA.fill(ga, 0, '0'); SA.price(ga, 0, 'apfel:normal', '0'); SA.setShelf(ga, 0, 3, 'karotte:normal');
+SA.upgrade(ga, 0); SA.buyCat(ga, 0, 'brot'); SA.hire(ga, 0, 'kassierer');
+assert.ok(!guideCheck(ga, 'shop').task); delete ga.guide.shop; assert.ok(guideCheck(ga, 'shop').off);
+
 // Bot spielt: kauft der Reihe nach, was er sich leisten kann
 const game = R.newGame();
 const A = R.ACTIONS, b = () => game.branches[0];

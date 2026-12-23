@@ -18,6 +18,10 @@ Alle Zahlen (Preise, Löhne, Geduld, Gästeandrang) stehen als Konstanten oben i
 Gegen Langeweile im Late-Game: `TRENDS` (wechselnde Gäste-Stimmungen, oft gegen Angebotenes), `TAX` (Steuer-Stufen),
 `lage()` (bessere Filiale = alles teurer) und `expectation()` (gute Lage + guter Ruf = anspruchsvollere Gäste).
 
+## 🎓 Aufgaben für Anfänger
+`guide.js`: kurze Aufgaben erklären Restaurant und Laden Schritt für Schritt, der passende Knopf leuchtet. Wer beim ersten Prüfen
+schon mindestens 5 Aufgaben erfüllt oder den Bereich ausgebaut hat, sieht sie nicht; offene lassen sich unten mit „🎓 Aufgaben“ einblenden.
+
 ## Kinder-Profile & Cloud-Spielstand (Cloudflare Pages)
 Beim Start: „Wer spielt heute?“ → Kind antippen → 4-stelliger Geheimcode. Neues Kind: Name, Bild, Code (2× eingeben).
 Auf einem anderen Gerät: „Ich habe schon ein Restaurant …“ → Name + Code.

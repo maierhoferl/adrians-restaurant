@@ -362,6 +362,7 @@
     if (!s.n) s.age = 0; // ponytail: Alter pro Regal, nicht pro Stück – frisch nachgefüllt zählt erst, wenn es leer war
     s.n += n; st.stock[s.sku] -= n;
     if (!st.stock[s.sku]) delete st.stock[s.sku];
+    return true;
   }
   const spend = (shop, cost) => { if (shop.money < cost) return false; shop.money -= cost; return true; };
   const ACTIONS = {
@@ -380,7 +381,7 @@
       if (!spend(shop, cost)) return;
       st.orders.push({ sku, n: want }); st.today.buy += cost;
     },
-    fill(game, view, i) { const st = S(game).stores[view]; if (st) fillShelf(st, +i); },
+    fill(game, view, i) { const shop = S(game), st = shop.stores[view]; if (st && fillShelf(st, +i)) shop.filled = true; } /* filled: Aufgabe in guide.js */,
     buyCat(game, view, c) {
       const shop = S(game), st = shop.stores[view], cat = CATS[c];
       if (!cat || shop.cats[c] || (cat.req && !st?.extras[cat.req])) return;
@@ -410,7 +411,7 @@
       const old = st.shelves[i];
       if (old && old.n && !spoiled(old)) st.stock[old.sku] = (st.stock[old.sku] || 0) + old.n;
       st.shelves[i] = { sku, n: 0, age: 0 };
-      ACTIONS.fill(game, view, i);
+      fillShelf(st, i);
     },
     clearShelf(game, view, i) {
       const st = S(game).stores[view], s = st?.shelves[+i];
@@ -739,6 +740,7 @@
         <li>🗄️ Sie nehmen die Ware aus dem <b>Regal</b> und zahlen an der <b>Kasse</b> 🧾.</li>
         <li>🚚 Ist ein Regal leer, <b>bestellst du nach</b> (🚚 Einkauf). Die Lieferung kommt am nächsten Morgen in den Vorrat – tipp aufs Regal, dann räumst du sie ein.</li>
         <li>🏗️ Mit dem Gewinn baust du den Kiosk zum <b>Supermarkt</b> aus!</li></ol>
-      <p>💸 <b>Geld umbuchen:</b> Oben neben den Kassen ist ein 💸-Knopf. Damit schiebst du Geld vom Restaurant in den Laden – oder zurück.</p>`,
+      <p>💸 <b>Geld umbuchen:</b> Oben neben den Kassen ist ein 💸-Knopf. Damit schiebst du Geld vom Restaurant in den Laden – oder zurück.</p>
+      <p>🎓 Oben stehen kleine <b>Aufgaben</b>, die dir den Laden Schritt für Schritt zeigen.</p>`,
   };
 })(typeof module !== 'undefined' ? require('./game.js') : globalThis.GAME);

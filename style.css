@@ -65,6 +65,15 @@ section, aside { background: var(--card); border: 2px solid var(--line); border-
   html:has(#modal:not([hidden]), #login:not([hidden])) { overflow: hidden; }
 }
 
+/* Aufgaben für Anfänger */
+#guide { background: #fff9db; border-color: #fab005; }
+#guide p { margin: 0 0 8px; } #guide h3 { margin-bottom: 4px; font-size: 1.15rem; }
+#guide .gok { color: var(--good); font-weight: 600; }
+.ghead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; }
+.gdots { display: inline-flex; align-items: center; gap: 3px; }
+.gdots i { width: 14px; height: 14px; margin: 0 2px; border-radius: 50%; border: 2px solid #e0b84a; }
+.gx { margin-left: auto; background: none; color: var(--muted); padding: 10px 8px; text-decoration: underline; }
+
 /* Restaurant */
 .tip { display: flex; gap: 10px; align-items: center; background: #fff4d6; border: 2px solid #ffd77a; border-radius: var(--radius); padding: 8px 12px; margin-bottom: 12px; }
 /* feste Höhe: neue Tipps verschieben nichts darunter */

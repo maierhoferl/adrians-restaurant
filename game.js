@@ -253,7 +253,7 @@ function newGame() {
   return {
     money: 250, day: 1, t: OPEN, weather: 'sun', speed: 1,
     recipes: { spaghetti: true, wasser: true }, equip: { herd: true }, prices: {}, special: null, off: {}, trends: [],
-    branches: [newBranch(0)], summary: null, sections: {},
+    branches: [newBranch(0)], summary: null, sections: {}, guide: {},
   };
 }
 
@@ -572,12 +572,12 @@ function serialize(game) {
       staff: b.staff.map(w => ({ role: w.role })), decor: b.decor, ads: b.ads, up: b.up, rep: b.rep,
       missingCuisine: b.missingCuisine, missingDrink: b.missingDrink,
     })),
-    sections: game.sections,
+    sections: game.sections, guide: game.guide,
   });
 }
 function deserialize(json) {
   const d = JSON.parse(json);
-  const game = { ...newGame(), ...d, t: OPEN, summary: null };
+  const game = { ...newGame(), ...d, t: OPEN, summary: null, guide: d.guide || {} };
   game.branches = d.branches.map(x => { const b = { ...newBranch(x.site), ...x, feed: [] }; resetDay(b); return b; });
   game.sections = {};
   for (const [id, st] of Object.entries(d.sections || {})) if (SECTIONS[id]?.load) game.sections[id] = SECTIONS[id].load(st, game);
@@ -1021,6 +1021,7 @@ if (typeof document !== 'undefined') {
         <li>🛒 <b>Mit dem Gewinn</b> kaufst du Tische, Rezepte, Deko, stellst Personal ein und eröffnest Filialen.</li>
       </ol>
       <p>😊 Je mehr Wünsche du erfüllst, desto glücklicher sind die Gäste – und desto mehr kommen wieder!</p>
+      <p>🎓 Oben stehen kleine <b>Aufgaben</b>, die dir alles Schritt für Schritt zeigen.</p>
       <button class="go" data-a="close">Los geht's! ▶</button>`);
   }
 
@@ -1211,6 +1212,14 @@ if (typeof document !== 'undefined') {
     else if (act === 'tab') tab = args[0];
     else if (act === 'nextDay') { G.summary = null; closeModal(); }
     else if (act === 'close') closeModal();
+    else if (act === 'guideOff' || act === 'guideOn') { G.guide[sec].off = act === 'guideOff'; save(); if (act === 'guideOn') { render(); $('guide').scrollIntoView({ block: 'nearest' }); } }
+    else if (act === 'guideShow') { // Reiter öffnen und zum richtigen Knopf scrollen
+      const q = guideCheck(G, sec); if (!q?.task) return;
+      if (q.task.tab) tab = q.task.tab;
+      shopDirty = true; render();
+      const el = q.at && (document.querySelector(`:is(${q.at}):not(:disabled)`) || document.querySelector(q.at));
+      return void (el || $('tabs')).scrollIntoView({ block: 'center' });
+    }
     else if (act === 'music') MUSIC.toggle();
     else if (act === 'logout') return logout();
     else if (act === 'reset') { if (confirm('Wirklich ganz von vorne anfangen? Alles geht verloren!')) { G = newGame(); resetUI(); save(); cloudPush(); showWelcome(); } }
@@ -1220,6 +1229,14 @@ if (typeof document !== 'undefined') {
     render();
   });
 
+  // ----- Aufgaben für Anfänger (guide.js) -----
+  function renderGuide() {
+    const q = guideCheck(G, sec), html = q ? guideHTML(q) : '', glow = q ? guideGlow(q) : '';
+    $('guide').hidden = !html; patch($('guide'), html);
+    $('guideOn').hidden = !q || !q.off || !q.task;
+    if ($('guideGlow').textContent !== glow) $('guideGlow').textContent = glow;
+  }
+
   // auto = vom Zeittakt: die große Straße dann nur alle 2 s neu malen (teuerstes Bild), nach Tippern sofort
   function render(auto = false) {
     const street = !auto || ticks % 8 === 0;
@@ -1228,7 +1245,7 @@ if (typeof document !== 'undefined') {
     if (sec === 'restaurant') { const b = G.branches[view]; if (street) renderStreet(); renderFloor(); if (moveStaff(b)) renderFloor(); showFx(b); renderFeed(); }
     else { const H = mkH(); if (street) patch($('street'), UI().street(G, view, H)); setFloor(''); patch($('floor'), UI().floor(G, view, H)); patch($('feed'), UI().feed(G, view, H)); }
     if (shopDirty) renderShop();
-    updateAffordable();
+    updateAffordable(); renderGuide();
   }
 
   function tick() {
