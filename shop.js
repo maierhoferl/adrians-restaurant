@@ -118,6 +118,11 @@
   const owned = (shop, sku) => { const i = skuInfo(sku); return !!i && !!shop.cats[i.good.cat]; };
   const sellPrice = (shop, sku) => Math.round(skuInfo(sku).price * LEVELS[shop.prices[sku] ?? 1].m * 10) / 10;
   const spoiled = slot => SPOIL && slot.n > 0 && !!skuInfo(slot.sku)?.good.fresh && slot.age > skuInfo(slot.sku).good.fresh;
+  // Tage, die frische Ware noch gut ist (0 = heute letzter Tag), sonst null. Gerade eingeräumte Ware (age 0) warnt nie, sonst blinkt jede Semmel.
+  const expiresIn = slot => {
+    const f = skuInfo(slot.sku)?.good.fresh, left = f - slot.age;
+    return SPOIL && f && slot.n > 0 && slot.age > 0 && left >= 0 && left <= 1 ? left : null;
+  };
   const lageOf = st => 1 + 0.25 * st.site;
   const level = st => SHOP_LEVELS[st.level];
   const onShelves = (st, sku) => st.shelves.filter(s => s.sku === sku).reduce((a, s) => a + s.n, 0);
@@ -455,7 +460,7 @@
   };
   SECTIONS.shop = SHOP;
 
-  const API = { LAGER_COST, TRUCK_COST, tripTime, STORE_COST, SITE_LIKES, BOX_VALUE, BOX_UNITS, EXTRAS, SHOP, newShop, newStore, skuInfo, skusOf, skusOfGood, GOODS, GOOD, CATS, VARIANTS, SHOP_LEVELS, SHOP_STAFF, SHELF_CAP, spoiled, sellPrice, onShelves, onOrder, wishLabel };
+  const API = { LAGER_COST, TRUCK_COST, tripTime, STORE_COST, SITE_LIKES, BOX_VALUE, BOX_UNITS, EXTRAS, SHOP, newShop, newStore, skuInfo, skusOf, skusOfGood, GOODS, GOOD, CATS, VARIANTS, SHOP_LEVELS, SHOP_STAFF, SHELF_CAP, spoiled, expiresIn, sellPrice, onShelves, onOrder, wishLabel };
   if (typeof module !== 'undefined') module.exports = API;
 
   // =====================================================================
@@ -538,6 +543,8 @@
     if (sp) return `Igitt, die ${skuInfo(sp.sku).name} sind verdorben! 🪰 Räum das Regal leer (📦 Waren → 🧹).`;
     const e = st.shelves.find(x => x.n === 0 && !onOrder(st, x.sku));
     if (e) return `${skuInfo(e.sku).emoji} ${skuInfo(e.sku).name} sind ausverkauft! Bestell beim Großhändler nach (🚚 Einkauf). Die Lieferung kommt morgen früh.`;
+    const old = st.shelves.find(x => expiresIn(x) === 0);
+    if (old) return `⏰ ${skuInfo(old.sku).emoji} ${skuInfo(old.sku).name}: nur noch heute gut! Mach sie 🟢 günstig (📦 Waren) und füll nichts nach – neue Ware verdirbt sonst mit.`;
     if (st.lanes.some(l => l.q.length >= 4)) return 'Die Schlange an der Kasse ist lang! 🧾 Stell einen Kassierer ein (👥 Team), dann geht es schneller.';
     if (st.shelves.length < level(st).slots) return 'Du hast noch ein freies Regal! Stell neue Ware hinein (📦 Waren). Mehr Auswahl = mehr glückliche Kunden.';
     const top = Object.entries(st.today.missing).sort((a, b) => b[1] - a[1])[0];
@@ -548,9 +555,11 @@
     const shop = S(game), st = shop.stores[view], lv = level(st);
     const shelf = (x, i) => {
       const info = skuInfo(x.sku), bad = spoiled(x), p = x.n / SHELF_CAP * 100;
-      return `<button class="mk-shelf ${x.n ? '' : 'empty'} ${bad ? 'spoiled' : ''}" data-a="fill|${i}" title="${H.esc(info.name)} – Klick: aus dem Vorrat auffüllen (Vorrat: ${st.stock[x.sku] || 0})">
-        <div class="mk-goods">${`<s>${info.emoji}</s>`.repeat(Math.min(Math.ceil(x.n / 3), 10))}</div>${x.n ? '' : '<i class="mk-stamp">AUSVERKAUFT!</i>'}${bad ? '<i class="mk-flies">🪰</i>' : ''}
-        <div class="mk-tag"><span>${info.emoji} ${H.esc(info.name)}</span><b>${H.fmt(sellPrice(shop, x.sku))}</b></div>${H.bar(p, p > 40 ? 'var(--good)' : p > 0 ? 'var(--warn)' : 'var(--bad)')}</button>`;
+      const back = st.stock[x.sku] || 0, coming = onOrder(st, x.sku), left = expiresIn(x);
+      return `<button class="mk-shelf ${x.n ? '' : 'empty'} ${bad ? 'spoiled' : ''}" data-a="fill|${i}" title="${H.esc(info.name)} – Klick: aus dem Vorrat auffüllen (Vorrat: ${back})${left === null ? '' : left ? ' – nur noch bis morgen gut' : ' – nur noch heute gut'}">
+        <div class="mk-goods">${`<s>${info.emoji}</s>`.repeat(Math.min(Math.ceil(x.n / 3), 10))}</div>${x.n ? '' : '<i class="mk-stamp">AUSVERKAUFT!</i>'}${bad ? '<i class="mk-flies">🪰</i>' : ''}${left === null ? '' : `<i class="mk-old ${left ? '' : 'now'}">⏰ ${left ? 'bis morgen' : 'nur heute!'}</i>`}
+        <div class="mk-tag"><span>${info.emoji} ${H.esc(info.name)}</span><b>${H.fmt(sellPrice(shop, x.sku))}</b></div>
+        <div class="mk-back ${back && x.n < SHELF_CAP && !bad && left === null ? 'can' : ''}">📦 Vorrat: ${back}${coming ? ` · 🚚 +${coming}` : ''}</div>${H.bar(p, p > 40 ? 'var(--good)' : p > 0 ? 'var(--warn)' : 'var(--bad)')}</button>`;
     };
     const nFree = lv.slots - st.shelves.length;
     const free = nFree ? `<div class="mk-shelf free">➕ ${nFree === 1 ? 'freies Regal' : nFree + ' freie Regale'}<small>bei 📦 Waren belegen</small></div>` : '';
@@ -594,14 +603,14 @@
     let h = `<p class="hint">Jedes Regal hat Platz für ${SHELF_CAP} Stück. 🟢 günstig = Kunden freuen sich · 🔴 teuer = mehr Geld pro Stück, aber sparsame Kunden meckern.</p><h3>🗄️ Deine Regale</h3>`;
     st.shelves.forEach((x, i) => {
       const info = skuInfo(x.sku), lv = shop.prices[x.sku] ?? 1;
-      h += H.row(info.emoji, H.esc(info.name), `${x.n}/${SHELF_CAP} im Regal · ${st.stock[x.sku] || 0} hinten im Vorrat · Preis <b>${H.fmt(sellPrice(shop, x.sku))}</b>${spoiled(x) ? ' · 🪰 verdorben!' : ''}`,
+      h += H.row(info.emoji, H.esc(info.name), `${x.n}/${SHELF_CAP} im Regal · ${st.stock[x.sku] || 0} hinten im Vorrat · Preis <b>${H.fmt(sellPrice(shop, x.sku))}</b>${spoiled(x) ? ' · 🪰 verdorben!' : expiresIn(x) === null ? '' : ` · <b class="mk-soon">⏰ nur noch ${expiresIn(x) ? 'bis morgen' : 'heute'} gut</b>`}`,
         `<div class="lvs">${LEVELS.map((l, j) => `<button class="lv ${l.cls} ${lv === j ? 'on' : ''}" data-a="price|${x.sku}|${j}">${l.name}</button>`).join('')}<button class="lv" data-a="clearShelf|${i}" title="Regal leer räumen">🧹</button></div>`);
     });
     if (st.shelves.length < level(st).slots) {
-      h += `<h3>➕ Freies Regal belegen</h3><p class="hint">Tipp auf eine Ware – sie kommt ins nächste freie Regal (aus dem Vorrat, falls da).</p>`;
+      h += `<h3>➕ Freies Regal belegen</h3><p class="hint">Tipp auf eine Ware – sie kommt ins nächste freie Regal (aus dem Vorrat, falls da). 📦 = so viel hast du hinten.</p>`;
       for (const [c, cat] of Object.entries(CATS)) if (shop.cats[c]) {
         h += `<h3>${cat.emoji} ${cat.name}</h3><div class="mk-picks">` + GOODS.filter(g => g.cat === c).flatMap(skusOfGood).filter(sku => !st.shelves.some(x => x.sku === sku))
-          .map(sku => { const i = skuInfo(sku); return `<button class="mk-pick" data-a="setShelf|${st.shelves.length}|${sku}" title="${H.esc(i.name)}">${i.emoji}<small>${H.esc(i.tag || 'normal')}</small></button>`; }).join('') + '</div>';
+          .map(sku => { const i = skuInfo(sku); return `<button class="mk-pick" data-a="setShelf|${st.shelves.length}|${sku}" title="${H.esc(i.name)}">${i.emoji}<small>${H.esc(i.tag || 'normal')}</small>${st.stock[sku] ? `<small class="mk-have">📦 ${st.stock[sku]}</small>` : ''}</button>`; }).join('') + '</div>';
       }
     }
     return h;

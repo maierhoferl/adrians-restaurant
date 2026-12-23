@@ -131,6 +131,10 @@ tx.rep = 0.6; const rep0 = tx.rep; S.SHOP.endDay(gx); assert.ok(Math.abs(tx.rep 
 S.SHOP.actions.fill(gx, 0, '0'); assert.strictEqual(tx.shelves[0].n, 5); // verdorben: nicht auffüllbar
 S.SHOP.actions.clearShelf(gx, 0, '0'); assert.ok(!tx.shelves.some(S.spoiled));
 const fresh = { sku: 'banane:normal', n: 5, age: 0 }; tx.shelves[0] = fresh; S.SHOP.endDay(gx); assert.strictEqual(fresh.age, 1);
+// Warnung vor dem Verderben: Bananen halten 4 Tage
+const left = (age, n = 5, sku = 'banane:normal') => S.expiresIn({ sku, n, age });
+assert.deepStrictEqual([left(2), left(3), left(4), left(5), left(4, 0), left(9, 5, 'wasser:normal')], [null, 1, 0, null, null, null]);
+assert.strictEqual(left(0, 5, 'semmel:normal'), null); assert.strictEqual(left(1, 5, 'semmel:normal'), 0);
 // Auffüller räumt aus dem Vorrat nach
 S.SHOP.actions.hire(gx, 0, 'auffueller'); tx.shelves[1] = { sku: 'apfel:normal', n: 0, age: 0 }; tx.stock['apfel:normal'] = 30;
 for (let i = 0; i < 5; i++) R.step(gx); assert.ok(tx.shelves[1].n > 0);
