@@ -1244,7 +1244,7 @@ if (typeof document !== 'undefined') {
     if (floorOf !== sec + view + G.day) { clearFloor(); floorOf = sec + view + G.day; }
     if (sec === 'restaurant') { const b = G.branches[view]; if (street) renderStreet(); renderFloor(); if (moveStaff(b)) renderFloor(); showFx(b); renderFeed(); }
     else { const H = mkH(); if (street) patch($('street'), UI().street(G, view, H)); setFloor(''); patch($('floor'), UI().floor(G, view, H)); patch($('feed'), UI().feed(G, view, H)); }
-    if (shopDirty) renderShop();
+    if (shopDirty || (street && tab === 'waren')) renderShop(); // Waren: Bestand läuft mit, während Kunden einkaufen
     updateAffordable(); renderGuide();
   }
 

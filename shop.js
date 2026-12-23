@@ -599,11 +599,34 @@
   }
 
   // ----- Reiter rechts -----
+  // Oben in 📦 Waren: was hinten liegt, mit dem passenden Knopf; leere Regale zuerst
+  const soonText = x => `nur noch ${expiresIn(x) ? 'bis morgen' : 'heute'} gut`;
+  function stockList(st, H) {
+    const soon = st.shelves.filter(x => expiresIn(x) !== null).sort((a, b) => expiresIn(a) - expiresIn(b));
+    let h = soon.length ? `<p class="hint mk-soon">⏰ <b>Läuft bald ab:</b> ${soon.map(x => `${skuInfo(x.sku).emoji} ${x.n} ${H.esc(skuInfo(x.sku).name)} (${soonText(x)})`).join(' · ')}</p>` : '';
+    const rank = r => !r.x ? 2 : r.x.n ? 1 : 0; // nicht nach Füllstand, sonst springen Zeilen beim Tippen weg
+    const rows = Object.keys(st.stock).filter(sku => st.stock[sku] > 0).map(sku => {
+      const own = st.shelves.map((x, i) => ({ x, i })).filter(o => o.x.sku === sku).sort((a, b) => spoiled(a.x) - spoiled(b.x) || a.x.n - b.x.n)[0];
+      return { sku, x: own?.x, i: own?.i };
+    }).sort((a, b) => rank(a) - rank(b) || (a.i ?? 0) - (b.i ?? 0));
+    h += '<h3>📦 Auf Lager – zum Einräumen</h3>';
+    if (!rows.length) return h + '<p class="hint">Hinten im Vorrat ist nichts mehr. Bestell bei 🚚 Einkauf nach!</p>';
+    for (const { sku, x, i } of rows) {
+      const info = skuInfo(sku), n = st.stock[sku], free = st.shelves.length < level(st).slots;
+      const put = Math.min(n, SHELF_CAP - (x ? x.n : 0)), old = x && expiresIn(x) !== null;
+      const where = !x ? 'noch in keinem Regal' : spoiled(x) ? '🪰 Ware im Regal ist verdorben – erst leeren!' : `${x.n}/${SHELF_CAP} im Regal`;
+      const right = x && spoiled(x) ? `<button class="lv" data-a="clearShelf|${i}">🧹 leeren</button>`
+        : x ? (put ? `<button class="${old ? 'lv' : 'buy'}" data-a="fill|${i}">👆 +${put} einräumen</button>` : H.done('✅ voll'))
+        : free ? `<button class="buy" data-a="setShelf|${st.shelves.length}|${sku}">➕ ins freie Regal</button>` : H.locked('kein Regal frei');
+      h += H.row(info.emoji, H.esc(info.name), `<b>${n} hinten</b> · ${where}${old ? ` · <b class="mk-soon">⏰ ${soonText(x)} – neue Ware verdirbt mit!</b>` : ''}`, right);
+    }
+    return h;
+  }
   function tabWaren(shop, st, view, H) {
-    let h = `<p class="hint">Jedes Regal hat Platz für ${SHELF_CAP} Stück. 🟢 günstig = Kunden freuen sich · 🔴 teuer = mehr Geld pro Stück, aber sparsame Kunden meckern.</p><h3>🗄️ Deine Regale</h3>`;
+    let h = stockList(st, H) + `<h3>🗄️ Deine Regale</h3><p class="hint">Jedes Regal hat Platz für ${SHELF_CAP} Stück. 🟢 günstig = Kunden freuen sich · 🔴 teuer = mehr Geld pro Stück, aber sparsame Kunden meckern.</p>`;
     st.shelves.forEach((x, i) => {
       const info = skuInfo(x.sku), lv = shop.prices[x.sku] ?? 1;
-      h += H.row(info.emoji, H.esc(info.name), `${x.n}/${SHELF_CAP} im Regal · ${st.stock[x.sku] || 0} hinten im Vorrat · Preis <b>${H.fmt(sellPrice(shop, x.sku))}</b>${spoiled(x) ? ' · 🪰 verdorben!' : expiresIn(x) === null ? '' : ` · <b class="mk-soon">⏰ nur noch ${expiresIn(x) ? 'bis morgen' : 'heute'} gut</b>`}`,
+      h += H.row(info.emoji, H.esc(info.name), `${x.n}/${SHELF_CAP} im Regal · ${st.stock[x.sku] || 0} hinten im Vorrat · Preis <b>${H.fmt(sellPrice(shop, x.sku))}</b>${spoiled(x) ? ' · 🪰 verdorben!' : expiresIn(x) === null ? '' : ` · <b class="mk-soon">⏰ ${soonText(x)}</b>`}`,
         `<div class="lvs">${LEVELS.map((l, j) => `<button class="lv ${l.cls} ${lv === j ? 'on' : ''}" data-a="price|${x.sku}|${j}">${l.name}</button>`).join('')}<button class="lv" data-a="clearShelf|${i}" title="Regal leer räumen">🧹</button></div>`);
     });
     if (st.shelves.length < level(st).slots) {
