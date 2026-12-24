@@ -37,7 +37,7 @@ ein geschenkter Kiosk mit 100 € und etwas Obst und Wasser. Oben wechselt man p
 💸 bucht Geld zwischen den Kassen um.
 
 - Kunden kommen mit Wünschen (Ware, Variante wie 🌱 Bio oder Herkunft 🇮🇹, oder eine Warengruppe), nehmen Ware aus dem Regal und zahlen an der Kasse.
-- Nachschub beim Großhändler (kommt am nächsten Morgen in den Vorrat), Regal antippen = einräumen. Ab „kleiner Laden“ gibt es 🤖 Auto-Bestellung.
+- Nachschub beim Großhändler (kommt am nächsten Morgen in den Vorrat, mit ⚡ Express gegen Gebühr sofort), Regal antippen = einräumen. Ab „kleiner Laden“ gibt es 🤖 Auto-Bestellung.
 - Ausbau: Kiosk → kleiner Laden → Supermarkt → Großmarkt; Warengruppen, Ausstattung (Kühlregal, Tiefkühltruhe …), Personal. Frische Ware verdirbt (`SPOIL` in `shop.js`).
 - 🍽️ Großkunde: Zutaten-Kisten machen die Restaurant-Zutaten 20 % billiger, das Geld geht an den Laden.
 - Ab 2 Läden: 🏭 Lager (15 % billiger einkaufen) und 🚚 LKWs mit Lieferkarte und Daueraufträgen.

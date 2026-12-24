@@ -131,6 +131,16 @@ tx.rep = 0.6; const rep0 = tx.rep; S.SHOP.endDay(gx); assert.ok(Math.abs(tx.rep 
 S.SHOP.actions.fill(gx, 0, '0'); assert.strictEqual(tx.shelves[0].n, 5); // verdorben: nicht auffüllbar
 S.SHOP.actions.clearShelf(gx, 0, '0'); assert.ok(!tx.shelves.some(S.spoiled));
 const fresh = { sku: 'banane:normal', n: 5, age: 0 }; tx.shelves[0] = fresh; S.SHOP.endDay(gx); assert.strictEqual(fresh.age, 1);
+// Express: Gebühr weg, Ware sofort da, Rest bleibt unterwegs; ohne Geld oder Bestellung passiert nichts
+const ge = R.newGame(); ge.sections.shop = S.SHOP.create(ge); const se = ge.sections.shop, te = se.stores[0], X = S.SHOP.actions; se.money = 100;
+X.express(ge, 0); assert.strictEqual(se.money, 100);
+X.order(ge, 0, 'apfel:normal', '20'); X.order(ge, 0, 'wasser:normal', '10');
+const feeA = S.expressFee(te, 'apfel:normal'), mE = se.money, bE = te.today.buy; assert.ok(feeA >= 2);
+se.money = feeA - 0.01; X.express(ge, 0, 'apfel:normal'); assert.strictEqual(te.orders.length, 2); se.money = mE;
+X.express(ge, 0, 'apfel:normal'); assert.strictEqual(te.stock['apfel:normal'], 20); assert.deepStrictEqual(te.orders, [{ sku: 'wasser:normal', n: 10 }]);
+assert.ok(Math.abs(mE - feeA - se.money) < 1e-9 && Math.abs(te.today.buy - bE - feeA) < 1e-9);
+X.express(ge, 0); assert.strictEqual(te.stock['wasser:normal'], 10); assert.strictEqual(te.orders.length, 0);
+runDay(ge); assert.strictEqual(te.stock['wasser:normal'], 10); // kommt nicht doppelt
 // Warnung vor dem Verderben: Bananen halten 4 Tage
 const left = (age, n = 5, sku = 'banane:normal') => S.expiresIn({ sku, n, age });
 assert.deepStrictEqual([left(2), left(3), left(4), left(5), left(4, 0), left(9, 5, 'wasser:normal')], [null, 1, 0, null, null, null]);

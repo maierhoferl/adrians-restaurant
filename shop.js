@@ -128,6 +128,13 @@
   const onShelves = (st, sku) => st.shelves.filter(s => s.sku === sku).reduce((a, s) => a + s.n, 0);
   const onOrder = (st, sku) => st.orders.filter(o => o.sku === sku).reduce((a, o) => a + o.n, 0);
 
+  // Express-Gebühr für eine bestellte Ware, ohne sku für alles zusammen (Mindestgebühr dann nur einmal)
+  const EXPRESS_RATE = 0.3, EXPRESS_MIN = 2;
+  const expressFee = (st, sku) => {
+    const value = st.orders.filter(o => !sku || o.sku === sku).reduce((a, o) => a + skuInfo(o.sku).buy * o.n, 0);
+    return value ? Math.max(EXPRESS_MIN, Math.round(value * EXPRESS_RATE * 100) / 100) : 0;
+  };
+
   // ---------- Zustand ----------
   function newStore(site) {
     const st = {
@@ -386,6 +393,13 @@
       if (!spend(shop, cost)) return;
       st.orders.push({ sku, n: want }); st.today.buy += cost;
     },
+    express(game, view, sku) { // bestellte Ware sofort in den Vorrat, ohne sku alles
+      const shop = S(game), st = shop.stores[view], fee = st ? expressFee(st, sku) : 0;
+      if (!fee || !spend(shop, fee)) return;
+      st.today.buy += fee; st.today.express = game.t;
+      for (const o of st.orders) if (!sku || o.sku === sku) st.stock[o.sku] = (st.stock[o.sku] || 0) + o.n;
+      st.orders = sku ? st.orders.filter(o => o.sku !== sku) : [];
+    },
     fill(game, view, i) { const shop = S(game), st = shop.stores[view]; if (st && fillShelf(st, +i)) shop.filled = true; } /* filled: Aufgabe in guide.js */,
     buyCat(game, view, c) {
       const shop = S(game), st = shop.stores[view], cat = CATS[c];
@@ -460,7 +474,7 @@
   };
   SECTIONS.shop = SHOP;
 
-  const API = { LAGER_COST, TRUCK_COST, tripTime, STORE_COST, SITE_LIKES, BOX_VALUE, BOX_UNITS, EXTRAS, SHOP, newShop, newStore, skuInfo, skusOf, skusOfGood, GOODS, GOOD, CATS, VARIANTS, SHOP_LEVELS, SHOP_STAFF, SHELF_CAP, spoiled, expiresIn, sellPrice, onShelves, onOrder, wishLabel };
+  const API = { LAGER_COST, TRUCK_COST, tripTime, STORE_COST, SITE_LIKES, BOX_VALUE, BOX_UNITS, EXTRAS, SHOP, newShop, newStore, skuInfo, skusOf, skusOfGood, GOODS, GOOD, CATS, VARIANTS, SHOP_LEVELS, SHOP_STAFF, SHELF_CAP, spoiled, expiresIn, expressFee, sellPrice, onShelves, onOrder, wishLabel };
   if (typeof module !== 'undefined') module.exports = API;
 
   // =====================================================================
@@ -526,7 +540,7 @@
         s += gap(mv('wob', 0, x - 2, 194, 64, 26, `${k.R(x, 196, 60, 22, '#ffe066', 'rx="4" stroke="#e03131" stroke-width="2"')}${T(x + 30, 212, 11, 'ANGEBOT!', 'text-anchor="middle" fill="#e03131" font-weight="700"')}`)); }
     if (st.extras.wagen && Math.floor(game.t / 40) % 6 === 0) s += `<text x="700" y="240" font-size="22" transform="rotate(75 712 232)">🛒</text>`; // umgekippter Einkaufswagen
     if (st.today.revenue > 0) s += gap(mv('walk', 5, 830, 200, 44, 46, person('👩‍🦰', { seed: 9, legs: true, mood: 'yum', attrs: 'x="830" y="200" width="28" height="46"' }) + T(850, 240, 16, '🛍️')));
-    if (st.today.delivered && game.t < R.OPEN + 45) s += gap(mv('truckIn', 0, 600, 258, 56, 50, T(602, 300, 44, '🚚')));
+    if ((st.today.delivered && game.t < R.OPEN + 45) || game.t < st.today.express + 45) s += gap(mv('truckIn', 0, 600, 258, 56, 50, T(602, 300, 44, '🚚')));
     s += sceneStreetLife(st.site, game) + sceneFront(game);
     const label = `Adrians Markt – ${SITES[st.site].name}, ${ADDR(st.site)}`;
     return sceneSvg(label, s) + `<div class="addr mk"><b>📍 ${SITES[st.site].emoji} ${SITES[st.site].name}</b><span>${ADDR(st.site)} – ${SITE_TEXT[st.site]}</span>
@@ -542,7 +556,7 @@
     const sp = st.shelves.find(spoiled);
     if (sp) return `Igitt, die ${skuInfo(sp.sku).name} sind verdorben! 🪰 Räum das Regal leer (📦 Waren → 🧹).`;
     const e = st.shelves.find(x => x.n === 0 && !onOrder(st, x.sku));
-    if (e) return `${skuInfo(e.sku).emoji} ${skuInfo(e.sku).name} sind ausverkauft! Bestell beim Großhändler nach (🚚 Einkauf). Die Lieferung kommt morgen früh.`;
+    if (e) return `${skuInfo(e.sku).emoji} ${skuInfo(e.sku).name} sind ausverkauft! Bestell beim Großhändler nach (🚚 Einkauf). Die Lieferung kommt morgen früh – oder sofort mit ⚡ Express.`;
     const old = st.shelves.find(x => expiresIn(x) === 0);
     if (old) return `⏰ ${skuInfo(old.sku).emoji} ${skuInfo(old.sku).name}: nur noch heute gut! Mach sie 🟢 günstig (📦 Waren) und füll nichts nach – neue Ware verdirbt sonst mit.`;
     if (st.lanes.some(l => l.q.length >= 4)) return 'Die Schlange an der Kasse ist lang! 🧾 Stell einen Kassierer ein (👥 Team), dann geht es schneller.';
@@ -640,13 +654,16 @@
   }
   function tabEinkauf(shop, st, view, H) {
     let h = `<p class="hint">🚚 Der Großhändler liefert <b>morgen früh</b>. Bezahlt wird sofort. Ware kommt erst in den Vorrat – von dort ins Regal (Regal antippen).</p>`;
+    const all = expressFee(st), pieces = st.orders.reduce((a, o) => a + o.n, 0); // Zeile steht immer da, sonst rutschen die Knöpfe beim Bestellen weg
+    h += H.row('⚡', 'Express-Lieferung', pieces ? `${pieces} Stück unterwegs – gegen Gebühr sofort da` : `Bestellte Ware sofort bekommen. Gebühr: ${EXPRESS_RATE * 100} % vom Einkauf, mindestens ${H.fmt(EXPRESS_MIN)}`,
+      all ? H.buy('express', all, '⚡ Alles sofort') : H.locked('nichts bestellt'));
     for (const [c, cat] of Object.entries(CATS)) if (shop.cats[c]) {
       h += `<h3>${cat.emoji} ${cat.name}</h3>`;
       for (const sku of GOODS.filter(g => g.cat === c).flatMap(skusOfGood)) {
         const i = skuInfo(sku), fill = Math.max(0, 2 * SHELF_CAP - (st.stock[sku] || 0) - onShelves(st, sku) - onOrder(st, sku));
         const btn = (n, label) => `<button class="lv" data-a="order|${sku}|${n}" data-cost="${(i.buy * (n === 'fill' ? fill : n)).toFixed(2)}" ${n === 'fill' && !fill ? 'disabled' : ''}>${label}</button>`;
         h += H.row(i.emoji, H.esc(i.name), `${H.fmt(i.buy)} pro Stück · Vorrat ${st.stock[sku] || 0} · im Regal ${onShelves(st, sku)}${onOrder(st, sku) ? ` · 🚚 ${onOrder(st, sku)} kommen morgen` : ''}`,
-          `<div class="lvs">${btn(10, '+10')}${btn(20, '+20')}${btn('fill', 'auffüllen')}</div>`);
+          `<div><div class="lvs">${btn(10, '+10')}${btn(20, '+20')}${btn('fill', 'auffüllen')}</div>${onOrder(st, sku) ? `<button class="lv mk-express" data-a="express|${sku}" data-cost="${expressFee(st, sku)}">⚡ sofort da: ${H.fmt(expressFee(st, sku))}</button>` : ''}</div>`);
       }
     }
     return h;

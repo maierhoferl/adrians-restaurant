@@ -437,6 +437,7 @@ aside { display: flex; flex-direction: column; min-height: 0; }
 .mk-back.can { background: #d3f9d8; font-weight: 700; } /* hinten liegt Ware und im Regal ist Platz */
 .mk-old { position: absolute; top: 4px; right: 4px; font-style: normal; font-weight: 700; font-size: .68rem; background: #ffe066; color: #5c3d00; border-radius: 6px; padding: 1px 5px; }
 .mk-old.now { background: #c92a2a; color: #fff; }
+.mk-express { display: block; margin: 8px 0 0 auto; background: #ffe066; color: #5c3d00; font-weight: 700; }
 .mk-soon { color: #c92a2a; }
 .mk-stamp { position: absolute; top: 26px; left: 50%; translate: -50% 0; rotate: -12deg; font-style: normal; font-weight: 700; font-size: .68rem;
   color: var(--bad); border: 2px solid var(--bad); border-radius: 6px; padding: 0 4px; background: #fff9; animation: mk-stamp .5s ease-out; }
