@@ -141,6 +141,16 @@ X.express(ge, 0, 'apfel:normal'); assert.strictEqual(te.stock['apfel:normal'], 2
 assert.ok(Math.abs(mE - feeA - se.money) < 1e-9 && Math.abs(te.today.buy - bE - feeA) < 1e-9);
 X.express(ge, 0); assert.strictEqual(te.stock['wasser:normal'], 10); assert.strictEqual(te.orders.length, 0);
 runDay(ge); assert.strictEqual(te.stock['wasser:normal'], 10); // kommt nicht doppelt
+// Express ins zentrale Lager: Gebühr auf den Lagerpreis, Laden bleibt unberührt
+X.express(ge, 0, '', 'lager'); // ohne Lager passiert nichts
+se.lager = { stock: {}, orders: [] }; se.money = 1000; const teStock = JSON.stringify(te.stock);
+X.order(ge, 0, 'apfel:normal', '40', 'lager'); X.order(ge, 0, 'wasser:normal', '40', 'lager');
+const mL = se.money, lb = se.lagerBuy, feeL = S.expressFee(se.lager, 'apfel:normal', 0.85);
+assert.ok(Math.abs(feeL - 40 * S.skuInfo('apfel:normal').buy * 0.85 * 0.3) < 0.01);
+X.express(ge, 0, 'apfel:normal', 'lager'); assert.strictEqual(se.lager.stock['apfel:normal'], 40); assert.strictEqual(se.lager.orders.length, 1);
+assert.ok(Math.abs(mL - feeL - se.money) < 1e-9 && Math.abs(se.lagerBuy - lb - feeL) < 1e-9);
+X.express(ge, 0, '', 'lager'); assert.strictEqual(se.lager.stock['wasser:normal'], 40); assert.strictEqual(se.lager.orders.length, 0);
+assert.strictEqual(JSON.stringify(te.stock), teStock); runDay(ge); assert.strictEqual(se.lager.stock['wasser:normal'], 40);
 // Warnung vor dem Verderben: Bananen halten 4 Tage
 const left = (age, n = 5, sku = 'banane:normal') => S.expiresIn({ sku, n, age });
 assert.deepStrictEqual([left(2), left(3), left(4), left(5), left(4, 0), left(9, 5, 'wasser:normal')], [null, 1, 0, null, null, null]);

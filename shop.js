@@ -128,10 +128,11 @@
   const onShelves = (st, sku) => st.shelves.filter(s => s.sku === sku).reduce((a, s) => a + s.n, 0);
   const onOrder = (st, sku) => st.orders.filter(o => o.sku === sku).reduce((a, o) => a + o.n, 0);
 
-  // Express-Gebühr für eine bestellte Ware, ohne sku für alles zusammen (Mindestgebühr dann nur einmal)
+  // Express-Gebühr für eine bestellte Ware, ohne sku für alles zusammen (Mindestgebühr dann nur einmal).
+  // place = Laden oder zentrales Lager (dort zählt der Rabatt k mit), beide haben stock und orders
   const EXPRESS_RATE = 0.3, EXPRESS_MIN = 2;
-  const expressFee = (st, sku) => {
-    const value = st.orders.filter(o => !sku || o.sku === sku).reduce((a, o) => a + skuInfo(o.sku).buy * o.n, 0);
+  const expressFee = (place, sku, k = 1) => {
+    const value = place.orders.filter(o => !sku || o.sku === sku).reduce((a, o) => a + skuInfo(o.sku).buy * k * o.n, 0);
     return value ? Math.max(EXPRESS_MIN, Math.round(value * EXPRESS_RATE * 100) / 100) : 0;
   };
 
@@ -393,12 +394,14 @@
       if (!spend(shop, cost)) return;
       st.orders.push({ sku, n: want }); st.today.buy += cost;
     },
-    express(game, view, sku) { // bestellte Ware sofort in den Vorrat, ohne sku alles
-      const shop = S(game), st = shop.stores[view], fee = st ? expressFee(st, sku) : 0;
+    express(game, view, sku, where) { // bestellte Ware sofort in den Vorrat (oder ins Lager), ohne sku alles
+      const shop = S(game), lager = where === 'lager', place = lager ? shop.lager : shop.stores[view];
+      const fee = place ? expressFee(place, sku, lager ? LAGER_DISCOUNT : 1) : 0;
       if (!fee || !spend(shop, fee)) return;
-      st.today.buy += fee; st.today.express = game.t;
-      for (const o of st.orders) if (!sku || o.sku === sku) st.stock[o.sku] = (st.stock[o.sku] || 0) + o.n;
-      st.orders = sku ? st.orders.filter(o => o.sku !== sku) : [];
+      if (lager) shop.lagerBuy = (shop.lagerBuy || 0) + fee;
+      else { place.today.buy += fee; place.today.express = game.t; }
+      for (const o of place.orders) if (!sku || o.sku === sku) place.stock[o.sku] = (place.stock[o.sku] || 0) + o.n;
+      place.orders = sku ? place.orders.filter(o => o.sku !== sku) : [];
     },
     fill(game, view, i) { const shop = S(game), st = shop.stores[view]; if (st && fillShelf(st, +i)) shop.filled = true; } /* filled: Aufgabe in guide.js */,
     buyCat(game, view, c) {
@@ -652,18 +655,26 @@
     }
     return h;
   }
+  // Zeile steht immer da, sonst rutschen die Knöpfe beim Bestellen weg
+  function expressRow(place, H, where = '', k = 1) {
+    const all = expressFee(place, '', k), pieces = place.orders.reduce((a, o) => a + o.n, 0);
+    return H.row('⚡', 'Express-Lieferung', pieces ? `${pieces} Stück unterwegs – gegen Gebühr sofort da` : `Bestellte Ware sofort bekommen. Gebühr: ${EXPRESS_RATE * 100} % vom Einkauf, mindestens ${H.fmt(EXPRESS_MIN)}`,
+      all ? H.buy('express||' + where, all, '⚡ Alles sofort') : H.locked('nichts bestellt'));
+  }
+  const expressBtn = (place, sku, H, where = '', k = 1) => {
+    const fee = expressFee(place, sku, k);
+    return fee ? `<button class="lv mk-express" data-a="express|${sku}|${where}" data-cost="${fee}">⚡ sofort da: ${H.fmt(fee)}</button>` : '';
+  };
   function tabEinkauf(shop, st, view, H) {
     let h = `<p class="hint">🚚 Der Großhändler liefert <b>morgen früh</b>. Bezahlt wird sofort. Ware kommt erst in den Vorrat – von dort ins Regal (Regal antippen).</p>`;
-    const all = expressFee(st), pieces = st.orders.reduce((a, o) => a + o.n, 0); // Zeile steht immer da, sonst rutschen die Knöpfe beim Bestellen weg
-    h += H.row('⚡', 'Express-Lieferung', pieces ? `${pieces} Stück unterwegs – gegen Gebühr sofort da` : `Bestellte Ware sofort bekommen. Gebühr: ${EXPRESS_RATE * 100} % vom Einkauf, mindestens ${H.fmt(EXPRESS_MIN)}`,
-      all ? H.buy('express', all, '⚡ Alles sofort') : H.locked('nichts bestellt'));
+    h += expressRow(st, H);
     for (const [c, cat] of Object.entries(CATS)) if (shop.cats[c]) {
       h += `<h3>${cat.emoji} ${cat.name}</h3>`;
       for (const sku of GOODS.filter(g => g.cat === c).flatMap(skusOfGood)) {
         const i = skuInfo(sku), fill = Math.max(0, 2 * SHELF_CAP - (st.stock[sku] || 0) - onShelves(st, sku) - onOrder(st, sku));
         const btn = (n, label) => `<button class="lv" data-a="order|${sku}|${n}" data-cost="${(i.buy * (n === 'fill' ? fill : n)).toFixed(2)}" ${n === 'fill' && !fill ? 'disabled' : ''}>${label}</button>`;
         h += H.row(i.emoji, H.esc(i.name), `${H.fmt(i.buy)} pro Stück · Vorrat ${st.stock[sku] || 0} · im Regal ${onShelves(st, sku)}${onOrder(st, sku) ? ` · 🚚 ${onOrder(st, sku)} kommen morgen` : ''}`,
-          `<div><div class="lvs">${btn(10, '+10')}${btn(20, '+20')}${btn('fill', 'auffüllen')}</div>${onOrder(st, sku) ? `<button class="lv mk-express" data-a="express|${sku}" data-cost="${expressFee(st, sku)}">⚡ sofort da: ${H.fmt(expressFee(st, sku))}</button>` : ''}</div>`);
+          `<div><div class="lvs">${btn(10, '+10')}${btn(20, '+20')}${btn('fill', 'auffüllen')}</div>${expressBtn(st, sku, H)}</div>`);
       }
     }
     return h;
@@ -761,7 +772,7 @@
       + H.row('🏭', 'Lager bauen', 'Großes Lager beim Hauptplatz', H.buy('buyLager', LAGER_COST, 'Bauen'));
     const free = freeTrucks(shop);
     h += H.row('🚚', `LKWs (${shop.trucks})`, `${free} frei · Fahrer-Lohn ${H.fmt(SHOP_STAFF.fahrer.wage)} pro LKW und Tag`, H.buy('buyTruck', TRUCK_COST, 'Kaufen'));
-    h += `<h3>🏭 Lager-Vorrat</h3><p class="hint">Einkauf ins Lager kommt morgen früh – 15 % billiger als direkt in den Laden.</p>`;
+    h += `<h3>🏭 Lager-Vorrat</h3><p class="hint">Einkauf ins Lager kommt morgen früh – 15 % billiger als direkt in den Laden.</p>` + expressRow(shop.lager, H, 'lager', LAGER_DISCOUNT);
     for (const [c, cat] of Object.entries(CATS)) if (shop.cats[c]) for (const sku of GOODS.filter(g => g.cat === c).flatMap(skusOfGood)) {
       const i = skuInfo(sku), have = shop.lager.stock[sku] || 0, coming = shop.lager.orders.filter(o => o.sku === sku).reduce((a, o) => a + o.n, 0);
       if (!have && !coming && !['normal'].includes(i.variant)) continue; // ponytail: Varianten erst zeigen, wenn sie im Lager sind – sonst endlose Liste
@@ -769,7 +780,7 @@
       const shipBtn = n => `<button class="lv" data-a="ship|${view}|${sku}|${n}" ${!free || have < 1 ? 'disabled' : ''}>🚚 ${n}</button>`;
       const route = shop.routes.find(r => r.to === view && r.sku === sku);
       h += H.row(i.emoji, H.esc(i.name), `Lager ${have}${coming ? ` · 🚚 ${coming} kommen morgen` : ''} · ${SITES[st.site].name}: ${(st.stock[sku] || 0) + onShelves(st, sku)}${route ? ` · 🔁 hält ${route.min}` : ''}`,
-        `<div class="lvs">${ord(20)}${ord(40)}${view ? shipBtn(10) + shipBtn(20) : ''}${view ? `<button class="lv ${route ? 'on mid' : ''}" data-a="setRoute|${view}|${sku}|${route ? 0 : 30}" title="Dauerauftrag: immer 30 Stück im Laden halten">🔁</button>` : ''}</div>`);
+        `<div><div class="lvs">${ord(20)}${ord(40)}${view ? shipBtn(10) + shipBtn(20) : ''}${view ? `<button class="lv ${route ? 'on mid' : ''}" data-a="setRoute|${view}|${sku}|${route ? 0 : 30}" title="Dauerauftrag: immer 30 Stück im Laden halten">🔁</button>` : ''}</div>${expressBtn(shop.lager, sku, H, 'lager', LAGER_DISCOUNT)}</div>`);
     }
     if (!view) h += '<p class="hint">💡 Wähl oben einen anderen Laden aus, um Ware vom Lager dorthin zu schicken (🚚) oder einen Dauerauftrag (🔁) einzurichten.</p>';
     if (shop.trips.length) h += `<h3>🛣️ Unterwegs</h3>` + shop.trips.map(t => H.row('🚚', `${skuInfo(t.sku).emoji} ${t.n} × ${H.esc(skuInfo(t.sku).name)}`, `nach ${SITES[shop.stores[t.to].site].name} · Fahrzeit ${t.total} Min. (siehe 🗺️ Karte)`, '')).join('');
